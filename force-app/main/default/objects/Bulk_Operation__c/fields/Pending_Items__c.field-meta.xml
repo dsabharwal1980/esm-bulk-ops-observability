@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Pending_Items__c</fullName>
+    <label>Pending Items</label>
+    <formula>Total_Items__c - Succeeded_Items__c - Failed_Items__c - Not_Processed_Items__c - Not_Applicable_Items__c</formula>
+    <formulaTreatBlanksAs>BlankAsZero</formulaTreatBlanksAs>
+    <type>Number</type>
+    <precision>18</precision>
+    <scale>0</scale>
+    <description></description>
+</CustomField>

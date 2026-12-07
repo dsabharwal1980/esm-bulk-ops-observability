@@ -1,0 +1,217 @@
+<template>
+    <template lwc:if={error}><div class="slds-text-color_error slds-p-around_small">{error}</div></template>
+    <template lwc:if={hasOp}>
+        <div class="bop">
+            <div class="bop-head">
+                <div>
+                    <div class="bop-title">
+                        <lightning-icon icon-name="utility:multi_select_checkbox" size="x-small" class="slds-m-right_x-small"></lightning-icon>
+                        <span class="slds-text-heading_small">{op.Name}</span>
+                        <span class={statusClass}>{op.Status__c}</span>
+                    </div>
+                    <div class="bop-sub">{summary}
+                        <template lwc:if={parentName}> · retry of <a onclick={openParent}>{parentName}</a></template>
+                    </div>
+                </div>
+                <template lwc:if={isActive}><span class="live"><span class="dot"></span>Live</span></template>
+            </div>
+
+            <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={percent} aria-label="Bulk operation progress">
+                <div class="bar-ok" style={okWidth}></div><div class="bar-fail" style={failWidth}></div><div class="bar-np" style={npWidth}></div>
+            </div>
+            <div class="counts" aria-live="polite">
+                <span><b>{processed}</b> of {applicable} applicable lines processed · {percent}%</span>
+                <span class="c-ok">● {succeeded} succeeded</span>
+                <span class="c-fail">● {failed} failed</span>
+                <span class="c-pend">● {pending} pending</span>
+                <template lwc:if={hasNotProcessed}><span class="c-np">● {notProcessed} not processed</span></template>
+            </div>
+            <template lwc:if={hasNotApplicable}>
+                <div class="na-note"><lightning-icon icon-name="utility:skip" size="xx-small" class="slds-m-right_xx-small"></lightning-icon>{naLabel}</div>
+            </template>
+            <template lwc:if={hasBreakdown}>
+                <div class="breakdown">
+                    <template for:each={breakdown} for:item="b">
+                        <div key={b.key} class="bd"><span class="bd-l">{b.label} ({b.total})</span><span class="bd-t">{b.text}</span></div>
+                    </template>
+                </div>
+            </template>
+
+            <div class="timing">
+                <div class="eta">
+                    <div class="lbl">Estimated completion</div>
+                    <div class="val">{etaLabel}</div>
+                    <div class="hint">{etaHint}</div>
+                </div>
+                <div><div class="lbl">Started</div><div class="val">{startedLabel}</div></div>
+                <div><div class="lbl">Elapsed</div><div class="val">{elapsedLabel}</div></div>
+                <div><div class="lbl">Throughput</div><div class="val">{avgLabel}</div></div>
+            </div>
+
+            <template lwc:if={autoPauseReason}>
+                <div class="slds-notify slds-notify_alert slds-alert_warning bop-alert" role="alert">
+                    <lightning-icon icon-name="utility:lock" size="x-small" class="slds-m-right_x-small"></lightning-icon>{autoPauseReason}
+                </div>
+            </template>
+            <template lwc:if={stalled}>
+                <div class="slds-notify slds-notify_alert slds-alert_warning bop-alert" role="alert">
+                    No progress for several minutes. You can stop this run and unlock the quote; lines already adjusted are kept.
+                    <lightning-button class="slds-m-left_small" label="Stop &amp; unlock" onclick={doForceRelease} disabled={busy}></lightning-button>
+                </div>
+            </template>
+
+            <div class="actions">
+                <template lwc:if={canPause}><lightning-button label="Pause" icon-name="utility:pause" onclick={doPause} disabled={busy}></lightning-button></template>
+                <template lwc:if={canResume}><lightning-button label="Resume" icon-name="utility:play" onclick={doResume} disabled={busy}></lightning-button></template>
+                <template lwc:if={canCancel}><lightning-button label="Cancel" icon-name="utility:close" onclick={doCancel} disabled={busy}></lightning-button></template>
+                <template lwc:if={canRetry}><lightning-button variant="brand" label={retryLabel} icon-name="utility:refresh" onclick={openRetry} disabled={busy}></lightning-button></template>
+                <template lwc:if={canExport}><lightning-button label="Export failures" icon-name="utility:download" onclick={exportCsv}></lightning-button></template>
+                <template lwc:if={hasChildren}>
+                    <span class="lineage">Retried in
+                        <template for:each={children} for:item="c"><a key={c.Id} data-id={c.Id} onclick={openChild} class="slds-m-left_xx-small">{c.Name} ({c.Status__c})</a></template>
+                    </span>
+                </template>
+            </div>
+
+            <lightning-tabset variant="scoped" active-tab-value={activeTab}>
+                <lightning-tab label={failedTabLabel} value="failed" onactive={handleTab}>
+                    <template lwc:if={hasFailed}>
+                        <div class="fail-list">
+                            <template for:each={failedItems} for:item="f">
+                                <div key={f.Id} class="fail">
+                                    <div class="fail-main">
+                                        <div><b>Line {f.Line_Number__c}</b> · {f.Product_Name__c}<div class="muted">{f.Location__c}</div></div>
+                                        <div class="fail-right"><span class={f.catClass}>{f.Error_Category__c}</span><span class="muted">retries {f.retries}</span></div>
+                                    </div>
+                                    <div class="reason">{f.Error_Message__c}</div>
+                                    <template lwc:if={f.retriedIn}><div class="muted">Retried in {f.retriedIn}</div></template>
+                                    <template lwc:if={f.hasTech}>
+                                        <a class="tech-toggle" data-id={f.Id} onclick={toggleTech}>Technical details</a>
+                                        <template lwc:if={f.showTech}><pre class="tech">{f.Technical_Error__c}</pre></template>
+                                    </template>
+                                </div>
+                            </template>
+                        </div>
+                    </template>
+                    <template lwc:else><div class="empty">No failed lines.</div></template>
+                </lightning-tab>
+                <lightning-tab label={allTabLabel} value="all" onactive={handleTab}>
+                    <div class="tbl-wrap">
+                        <table class="slds-table slds-table_cell-buffer slds-table_bordered slds-table_striped">
+                            <thead><tr><th>Line</th><th>Product</th><th>Status</th><th class="r">Before</th><th class="r">After</th><th>Reason</th></tr></thead>
+                            <tbody>
+                                <template for:each={allRows} for:item="r">
+                                    <tr key={r.Id}><td>{r.Line_Number__c}</td><td class="wrap">{r.Product_Name__c}</td><td><span class={r.statusClass}>{r.Status__c}</span></td>
+                                        <td class="r">{r.beforeLabel}</td><td class="r">{r.afterLabel}</td><td class="wrap muted">{r.reason}</td></tr>
+                                </template>
+                            </tbody>
+                        </table>
+                    </div>
+                </lightning-tab>
+                <lightning-tab label={logTabLabel} value="log" onactive={handleTab}>
+                    <ul class="timeline">
+                        <template for:each={logRows} for:item="l">
+                            <li key={l.key} class={l.cls}>
+                                <div class="tl-icon"><lightning-icon icon-name={l.icon} size="xx-small"></lightning-icon></div>
+                                <div class="tl-body">
+                                    <div class="tl-head"><span class="tl-ev">{l.event}</span><span class="tl-time">{l.date} · {l.time}</span></div>
+                                    <div class="muted">{l.actor}</div>
+                                    <template lwc:if={l.detail}><div class="tl-detail">{l.detail}</div></template>
+                                </div>
+                            </li>
+                        </template>
+                    </ul>
+                </lightning-tab>
+            </lightning-tabset>
+        </div>
+    </template>
+    <template lwc:elseif={operationId}><lightning-spinner size="small" alternative-text="Loading"></lightning-spinner></template>
+
+    <template lwc:if={showCancel}>
+        <section role="alertdialog" aria-modal="true" aria-labelledby="cancel-title" class="slds-modal slds-fade-in-open slds-modal_small">
+            <div class="slds-modal__container">
+                <header class="slds-modal__header"><h2 id="cancel-title" class="slds-modal__title">Cancel {op.Name}?</h2></header>
+                <div class="slds-modal__content slds-p-around_medium">
+                    <ul class="cancel-list">
+                        <li><lightning-icon icon-name="utility:success" size="x-small" class="slds-m-right_x-small"></lightning-icon>{cancelAppliedText}</li>
+                        <li><lightning-icon icon-name="utility:ban" size="x-small" class="slds-m-right_x-small"></lightning-icon>{cancelPendingText}</li>
+                        <template lwc:if={cancelFailedText}><li><lightning-icon icon-name="utility:warning" size="x-small" class="slds-m-right_x-small"></lightning-icon>{cancelFailedText}</li></template>
+                    </ul>
+                    <p class="muted slds-m-top_small">The lines being processed right now finish first; the quote is unlocked when the cancel completes.</p>
+                </div>
+                <footer class="slds-modal__footer">
+                    <lightning-button label="Keep running" onclick={closeCancel}></lightning-button>
+                    <lightning-button class="slds-m-left_x-small" variant="destructive" label="Cancel remaining lines" onclick={confirmCancel} disabled={busy}></lightning-button>
+                </footer>
+            </div>
+        </section>
+        <div class="slds-backdrop slds-backdrop_open"></div>
+    </template>
+
+    <template lwc:if={showRetry}>
+        <section role="dialog" aria-modal="true" aria-labelledby="retry-title" class="slds-modal slds-fade-in-open slds-modal_medium">
+            <div class="slds-modal__container">
+                <header class="slds-modal__header">
+                    <h2 id="retry-title" class="slds-modal__title slds-hyphenate">Retry failed lines · {op.Name}</h2>
+                    <p class="slds-m-top_x-small muted">Creates a new operation (new transaction log) containing only the lines you select. Lines that already succeeded are not touched.</p>
+                </header>
+                <div class="slds-modal__content slds-p-around_medium">
+                    <div class="retry-spec">
+                        <span>Adjustment: <b>{retrySummary}</b></span>
+                        <lightning-input type="toggle" label="Edit adjustment for this retry" checked={editAdjustment} onchange={toggleEdit} message-toggle-active="" message-toggle-inactive=""></lightning-input>
+                    </div>
+                    <template lwc:if={editAdjustment}>
+                        <div class="slds-grid slds-gutters slds-m-bottom_small">
+                            <div class="slds-col"><lightning-combobox label="Charge" data-field="chargeType" value={retrySpec.chargeType} options={retryChargeOptions} onchange={handleRetrySpec}></lightning-combobox></div>
+                            <div class="slds-col"><lightning-combobox label="Adjust by" data-field="method" value={retryAdj.method} options={methodOptions} onchange={handleRetrySpec}></lightning-combobox></div>
+                            <div class="slds-col"><lightning-combobox label="Type" data-field="direction" value={retryAdj.direction} options={directionOptions} onchange={handleRetrySpec}></lightning-combobox></div>
+                            <div class="slds-col"><lightning-input type="number" step="0.01" label="Value" data-field="value" value={retryAdj.value} onchange={handleRetrySpec}></lightning-input></div>
+                        </div>
+                    </template>
+                    <table class="slds-table slds-table_cell-buffer slds-table_bordered">
+                        <thead><tr><th></th><th>Line</th><th>Failure reason</th><th>Category</th><th class="r">Price now</th><th>Adjustment for this line</th><th>Since failure</th><th>Expected on retry</th></tr></thead>
+                        <tbody>
+                            <template for:each={retryRows} for:item="r">
+                                <tr key={r.Id}>
+                                    <td><input type="checkbox" data-id={r.Id} checked={r.checked} onchange={toggleRetryRow} aria-label="Select line for retry"/></td>
+                                    <td><b>{r.Line_Number__c}</b><div class="muted">{r.Product_Name__c}</div></td>
+                                    <td class="wrap">{r.Error_Message__c}</td>
+                                    <td><span class={r.catClass}>{r.Error_Category__c}</span></td>
+                                    <td class="r">{r.current}</td>
+                                    <td>
+                                        <span class="adj">{r.adjLabel}</span>
+                                        <template lwc:if={r.edited}><span class="pill pill_info slds-m-left_xx-small">edited</span></template>
+                                        <div><a data-id={r.Id} onclick={editLine}>Edit for this line</a>
+                                            <template lwc:if={r.edited}> · <a data-id={r.Id} onclick={resetLineEdit}>Reset</a></template></div>
+                                        <div class="muted">→ {r.afterLabel}</div>
+                                    </td>
+                                    <td class={r.staleClass}>{r.staleness}</td>
+                                    <td><span class={r.predClass}>{r.prediction}</span></td>
+                                </tr>
+                                <template lwc:if={r.isEditing}>
+                                    <tr key={r.editKey} class="edit-row">
+                                        <td></td>
+                                        <td colspan="7">
+                                            <div class="slds-grid slds-gutters_x-small slds-grid_vertical-align-end">
+                                                <div class="slds-col"><lightning-combobox label="Adjust by" data-id={r.Id} data-field="method" value={r.edit.method} options={methodOptions} onchange={handleLineEdit}></lightning-combobox></div>
+                                                <div class="slds-col"><lightning-combobox label="Type" data-id={r.Id} data-field="direction" value={r.edit.direction} options={directionOptions} onchange={handleLineEdit}></lightning-combobox></div>
+                                                <div class="slds-col"><lightning-input type="number" step="0.01" label="Value" data-id={r.Id} data-field="value" value={r.edit.value} onchange={handleLineEdit}></lightning-input></div>
+                                                <div class="slds-col slds-grow-none"><lightning-button label="Done" onclick={doneLineEdit}></lightning-button></div>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                </template>
+                            </template>
+                        </tbody>
+                    </table>
+                </div>
+                <footer class="slds-modal__footer">
+                    <template lwc:if={hasLineEdits}><span class="muted slds-m-right_small">{editedCount} line(s) use their own edited adjustment</span></template>
+                    <lightning-button label="Cancel" onclick={closeRetry}></lightning-button>
+                    <lightning-button class="slds-m-left_x-small" variant="brand" label={retryButtonLabel} onclick={confirmRetry} disabled={retryDisabled}></lightning-button>
+                </footer>
+            </div>
+        </section>
+        <div class="slds-backdrop slds-backdrop_open"></div>
+    </template>
+</template>

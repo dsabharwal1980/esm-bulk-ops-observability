@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Percent_Complete__c</fullName>
+    <label>Percent Complete</label>
+    <formula>IF(Total_Items__c = 0, 0, (Succeeded_Items__c + Failed_Items__c + Not_Processed_Items__c + Not_Applicable_Items__c) / Total_Items__c)</formula>
+    <formulaTreatBlanksAs>BlankAsZero</formulaTreatBlanksAs>
+    <type>Percent</type>
+    <precision>5</precision>
+    <scale>0</scale>
+    <description></description>
+</CustomField>

@@ -1,0 +1,62 @@
+<template>
+    <div class="dash">
+        <div class="hero">
+            <div class="eyebrow">ESM · Bulk Ops Observability</div>
+            <h1>Bulk Operations</h1>
+            <p>Every bulk price adjustment with live progress, estimated completion, per-line failures and retry lineage. Users never need to wait on a spinner; they can come back here at any time.</p>
+        </div>
+        <div class="kpis">
+            <div class="kpi"><div class="lbl">Running now</div><div class="num">{kRunning}</div></div>
+            <div class="kpi"><div class="lbl">Paused</div><div class="num">{kPaused}</div></div>
+            <div class="kpi"><div class="lbl">Need a retry decision</div><div class="num">{kNeedsRetry}</div></div>
+            <div class="kpi"><div class="lbl">Line success rate (30 days)</div><div class="num">{kSuccessRate}</div><div class="sub">{kLines}</div></div>
+        </div>
+        <template lwc:if={error}><p class="slds-text-color_error">{error}</p></template>
+        <div class="layout">
+            <div class="card">
+                <template lwc:if={quoteFilter}>
+                    <div class="qfilter">Showing operations for <b>{filteredQuoteName}</b>
+                        <a class="slds-m-left_small" onclick={backToQuote}>Back to quote workspace</a>
+                        <a class="slds-m-left_small" onclick={clearQuoteFilter}>Show all quotes</a></div>
+                </template>
+                <div class="card-head"><h2>All bulk operations</h2>
+                    <lightning-combobox class="filter" label="Status" variant="label-hidden" value={status} options={statusOptions} onchange={handleStatus}></lightning-combobox></div>
+                <template lwc:if={hasRows}>
+                    <div class="tbl">
+                        <table class="slds-table slds-table_cell-buffer slds-table_bordered">
+                            <thead><tr><th>Operation</th><th>Quote</th><th>Status</th><th class="w">Progress</th><th>Completed / ETA</th><th>Initiated by</th></tr></thead>
+                            <tbody>
+                                <template for:each={rows} for:item="r">
+                                    <tr key={r.Id} class={r.rowClass} data-id={r.Id} onclick={select}>
+                                        <td><b>{r.Name}</b><template lwc:if={r.parent}><div class="muted">retry of {r.parent}</div></template><div class="muted">{r.Adjustment_Summary__c}</div></td>
+                                        <td>{r.quoteName}<div class="muted">{r.account}</div></td>
+                                        <td><span class={r.pillClass}>{r.Status__c}</span><template lwc:if={r.needsRetry}><div class="muted retry">retry pending</div></template></td>
+                                        <td><div class="bar"><div class="ok" style={r.okStyle}></div><div class="fail" style={r.failStyle}></div></div><div class="muted">{r.progress}</div></td>
+                                        <td class="muted">{r.when}</td>
+                                        <td class="muted">{r.who}</td>
+                                    </tr>
+                                </template>
+                            </tbody>
+                        </table>
+                    </div>
+                </template>
+                <template lwc:else><p class="muted slds-p-around_medium">No bulk operations yet.</p></template>
+                <template lwc:if={hasReasons}>
+                    <h2 class="slds-m-top_medium">Top failure reasons (30 days)</h2>
+                    <table class="slds-table slds-table_cell-buffer slds-table_bordered slds-m-top_x-small">
+                        <thead><tr><th>Reason</th><th>Category</th><th class="r">Lines</th></tr></thead>
+                        <tbody><template for:each={reasons} for:item="x"><tr key={x.key}><td class="wrapc">{x.message}</td><td>{x.category}</td><td class="r">{x.count}</td></tr></template></tbody>
+                    </table>
+                </template>
+            </div>
+            <template lwc:if={selected}>
+                <div class="card detail">
+                    <div class="card-head"><h2>{selected.Name} · {selected.quoteName}</h2>
+                        <span><lightning-button label="Open quote workspace" onclick={openQuote}></lightning-button>
+                        <lightning-button-icon icon-name="utility:close" variant="bare" alternative-text="Close" onclick={closeDetail} class="slds-m-left_x-small"></lightning-button-icon></span></div>
+                    <c-bulk-ops-progress operation-id={selectedId} onselectoperation={handleSelectOp} onoperationstarted={handleSelectOp} onstatuschange={handleChanged}></c-bulk-ops-progress>
+                </div>
+            </template>
+        </div>
+    </div>
+</template>

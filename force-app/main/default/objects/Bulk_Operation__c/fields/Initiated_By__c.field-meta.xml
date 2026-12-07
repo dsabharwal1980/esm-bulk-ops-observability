@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Initiated_By__c</fullName>
+    <label>Initiated By</label>
+    <referenceTo>User</referenceTo>
+    <relationshipName>Bulk_Operations_Initiated</relationshipName>
+    <relationshipLabel>Bulk Operations Initiated</relationshipLabel>
+    <deleteConstraint>SetNull</deleteConstraint>
+    <type>Lookup</type>
+    <description></description>
+</CustomField>

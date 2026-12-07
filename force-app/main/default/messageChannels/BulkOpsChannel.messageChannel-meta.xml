@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<LightningMessageChannel xmlns="http://soap.sforce.com/2006/04/metadata">
+    <masterLabel>Bulk Ops Channel</masterLabel>
+    <isExposed>true</isExposed>
+    <description>Bulk Price Adjustment events shared between the LWC components and the React (Multi-Framework) UI bundle.</description>
+    <lightningMessageFields><fieldName>type</fieldName><description>operationStarted | operationChanged | quoteChanged | refresh | openQuote</description></lightningMessageFields>
+    <lightningMessageFields><fieldName>quoteId</fieldName><description>Quote Id</description></lightningMessageFields>
+    <lightningMessageFields><fieldName>operationId</fieldName><description>Bulk Operation Id</description></lightningMessageFields>
+    <lightningMessageFields><fieldName>status</fieldName><description>Bulk Operation status</description></lightningMessageFields>
+    <lightningMessageFields><fieldName>origin</fieldName><description>react | lwc</description></lightningMessageFields>
+</LightningMessageChannel>

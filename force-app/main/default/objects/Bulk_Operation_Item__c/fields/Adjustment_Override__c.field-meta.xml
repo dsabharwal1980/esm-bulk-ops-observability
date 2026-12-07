@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Adjustment_Override__c</fullName>
+    <description>Per-line adjustment edited in the Retry dialog (JSON list of adjustments). Empty = the operation's adjustment applies.</description>
+    <label>Adjustment Override</label>
+    <length>4000</length>
+    <type>LongTextArea</type>
+    <visibleLines>3</visibleLines>
+</CustomField>

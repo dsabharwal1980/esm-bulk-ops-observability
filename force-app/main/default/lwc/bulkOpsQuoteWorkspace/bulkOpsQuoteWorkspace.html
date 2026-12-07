@@ -1,0 +1,106 @@
+<template>
+    <div class="ws">
+        <template lwc:if={needsQuote}>
+            <lightning-card title="Enterprise Quote – Bulk Ops Workspace" icon-name="standard:quotes">
+                <div class="slds-p-horizontal_medium slds-p-bottom_medium">
+                    <p class="slds-m-bottom_small">Pick an Enterprise Quote to open it with the Bulk Price Adjustment observability framework.</p>
+                    <lightning-combobox label="Enterprise Quote" placeholder="Select a quote" options={quoteOptions} onchange={pickQuote}></lightning-combobox>
+                </div>
+            </lightning-card>
+        </template>
+
+        <template lwc:if={quote}>
+            <!-- record header (replica) -->
+            <div class="hdr">
+                <div class="hdr-top">
+                    <div class="hdr-id">
+                        <span class="hdr-icon"><lightning-icon icon-name="standard:quotes" size="small"></lightning-icon></span>
+                        <div><div class="muted">Enterprise Quote</div><div class="hdr-name">{quoteName}</div></div>
+                    </div>
+                    <div class="slds-button-group" role="group">
+                        <lightning-button label="Bulk Operations dashboard" icon-name="utility:metrics" onclick={openDashboard}></lightning-button>
+                        <lightning-button label="Open Quote Record" onclick={openRecord}></lightning-button>
+                        <lightning-button label="Pricing Controls" variant={panelVariant} onclick={togglePanel}></lightning-button>
+                        <lightning-button-icon icon-name="utility:refresh" alternative-text="Refresh" onclick={refresh}></lightning-button-icon>
+                        <lightning-button label="Change Quote" onclick={changeQuote}></lightning-button>
+                    </div>
+                </div>
+                <div class="totals">
+                    <div><div class="muted">One Time Total</div><div class="tot">{oneTimeTotal}</div></div>
+                    <div><div class="muted">Monthly Total</div><div class="tot">{monthlyTotal}</div></div>
+                    <div><div class="muted">Quote Total</div><div class="tot">{quoteTotal}</div></div>
+                    <div><div class="muted">Account</div><div class="tot small">{accountName}</div></div>
+                </div>
+            </div>
+
+            <template lwc:if={isLocked}>
+                <div class="lock" role="status" aria-live="polite">
+                    <lightning-icon icon-name="utility:lock" size="small" class="slds-m-right_small"></lightning-icon>
+                    <div><b>Quote locked while a bulk price adjustment runs.</b><div>{lockText}</div></div>
+                </div>
+            </template>
+            <template lwc:if={error}><div class="slds-text-color_error slds-m-bottom_small">{error}</div></template>
+
+            <div class="body">
+                <div class="main">
+                    <lightning-tabset>
+                        <lightning-tab label={summaryLabel}>
+                            <div class="toolbar">
+                                <lightning-combobox class="viewby" label="View By" variant="label-inline" value={viewBy} options={viewOptions} onchange={handleView}></lightning-combobox>
+                                <lightning-input class="search" type="search" label="Search" variant="label-hidden" placeholder="Search this list" onchange={handleSearch}></lightning-input>
+                                <span class="muted sel">{selectedCount} selected</span>
+                                <lightning-button variant="base" label="Clear" onclick={clearSelection}></lightning-button>
+                            </div>
+                            <div class="grid">
+                                <lightning-datatable key-field="Id" data={gridLines} columns={columns} selected-rows={selectedIds}
+                                    hide-checkbox-column={hideCheckbox} onrowselection={handleRowSelection} column-widths-mode="fixed"></lightning-datatable>
+                            </div>
+                        </lightning-tab>
+                        <lightning-tab label={locationLabel}>
+                            <table class="slds-table slds-table_cell-buffer slds-table_bordered">
+                                <thead><tr><th>Location</th><th class="r">Lines</th><th class="r">Monthly</th><th class="r">One Time</th><th class="r">Failed lines</th></tr></thead>
+                                <tbody><template for:each={locations} for:item="r"><tr key={r.location}><td>{r.location}</td><td class="r">{r.lines}</td><td class="r">{r.monthlyLabel}</td><td class="r">{r.oneTimeLabel}</td><td class="r">{r.failed}</td></tr></template></tbody>
+                            </table>
+                        </lightning-tab>
+                    </lightning-tabset>
+                </div>
+
+                <template lwc:if={showPanel}>
+                    <div class="side">
+                        <div class="side-head"><h3 class="slds-text-heading_small"><b>Pricing Controls</b></h3>
+                            <lightning-button-icon icon-name="utility:close" variant="bare" alternative-text="Close Pricing Controls" onclick={togglePanel}></lightning-button-icon></div>
+                        <div class="bap">
+                            <div class="bap-head"><b>Bulk Adjust Price</b>
+                                <lightning-button label="Apply Bulk Adjust Price" variant="brand-outline" onclick={openWizard} disabled={applyDisabled}></lightning-button></div>
+                            <div class="info"><lightning-icon icon-name="utility:info" size="xx-small" class="slds-m-right_x-small"></lightning-icon>Bulk Price Adjustment applies only to selected line items. {applyHint}</div>
+                        </div>
+                        <template lwc:if={selectedOperationId}>
+                            <div class="progress-box">
+                                <c-bulk-ops-progress operation-id={selectedOperationId} onstatuschange={handleStatusChange}
+                                    onoperationstarted={handleOpStarted} onselectoperation={handleSelectOp}></c-bulk-ops-progress>
+                            </div>
+                        </template>
+                        <template lwc:if={hasOperations}>
+                            <div class="history">
+                                <div class="hist-title"><lightning-icon icon-name="utility:clock" size="xx-small" class="slds-m-right_x-small"></lightning-icon>{historyLabel}</div>
+                                <template for:each={operations} for:item="o">
+                                    <div key={o.Id} class={o.rowClass} data-id={o.Id} onclick={selectHistory}>
+                                        <span><template lwc:if={o.isRetry}><lightning-icon icon-name="utility:level_down" size="xx-small" class="slds-m-right_xx-small"></lightning-icon></template>
+                                            <b>{o.label}</b> <span class="muted">{o.Adjustment_Summary__c}</span><div class="muted">{o.counts}</div></span>
+                                        <span class={o.pillClass}>{o.Status__c}</span>
+                                    </div>
+                                </template>
+                            </div>
+                        </template>
+                    </div>
+                </template>
+            </div>
+        </template>
+        <template lwc:if={loading}><lightning-spinner size="small" alternative-text="Loading quote"></lightning-spinner></template>
+    </div>
+
+    <template lwc:if={showWizard}>
+        <c-bulk-ops-adjust-wizard quote-id={quoteId} lines={allLines} selected-ids={selectedIds} attribute-labels={attributeLabels} max-items={ctx.maxItems}
+            onclose={closeWizard} onstarted={handleStarted}></c-bulk-ops-adjust-wizard>
+    </template>
+</template>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Inject_Transient_Failures__c</fullName>
+    <label>Demo: Inject Transient Failures</label>
+    <defaultValue>false</defaultValue>
+    <type>Checkbox</type>
+    <description>Demo aid only - simulates a transient lock error on some lines on the first attempt</description>
+</CustomField>

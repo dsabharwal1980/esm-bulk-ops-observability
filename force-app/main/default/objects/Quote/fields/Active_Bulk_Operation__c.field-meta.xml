@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Active_Bulk_Operation__c</fullName>
+    <label>Active Bulk Operation</label>
+    <referenceTo>Bulk_Operation__c</referenceTo>
+    <relationshipName>Locked_Quotes</relationshipName>
+    <relationshipLabel>Locked Quotes</relationshipLabel>
+    <deleteConstraint>SetNull</deleteConstraint>
+    <type>Lookup</type>
+    <description>Set while a bulk operation runs; quote and lines are read-only for all users</description>
+</CustomField>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<UIBundle xmlns="http://soap.sforce.com/2006/04/metadata">
+    <description>Bulk Price Adjustment with live progress, ETA, per-line failures, retry of failed lines and server-side quote lock. React (Multi-Framework) styled with SLDS, sharing the LWC Apex service.</description>
+    <isActive>true</isActive>
+    <masterLabel>Bulk Price Adjustment (React)</masterLabel>
+    <target>CustomApplication</target>
+    <version>1</version>
+</UIBundle>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Not_Applicable_Items__c</fullName>
+    <label>Not Applicable Items</label>
+    <precision>18</precision>
+    <scale>0</scale>
+    <type>Number</type>
+    <defaultValue>0</defaultValue>
+    <description>Lines skipped because the adjustment does not apply (e.g. no monthly charge for a Monthly adjustment)</description>
+</CustomField>

@@ -1,0 +1,128 @@
+<template>
+    <section role="dialog" aria-modal="true" aria-labelledby="bap-title" class="slds-modal slds-fade-in-open slds-modal_large">
+        <div class="slds-modal__container">
+            <header class="slds-modal__header">
+                <lightning-button-icon icon-name="utility:close" variant="bare-inverse" class="slds-modal__close" alternative-text="Close" onclick={close}></lightning-button-icon>
+                <h2 id="bap-title" class="slds-text-heading_small"><b>Bulk Adjust Price</b></h2>
+                <p class="muted">
+                    <template lwc:if={isAdvancedGrid}>Choose specific root and child line items using the attribute grid and filter as needed.</template>
+                    <template lwc:else>Configure how the price adjustment applies to your selected line items.</template>
+                </p>
+            </header>
+            <div class="slds-modal__content slds-p-around_medium">
+                <div class="banner"><lightning-icon icon-name="utility:info" size="x-small" class="slds-m-right_x-small"></lightning-icon><b>{bannerText}</b></div>
+
+                <template lwc:if={isStep1}>
+                    <div class="panel">
+                        <div class="panel-title"><lightning-icon icon-name="utility:list" size="x-small"></lightning-icon> Selection Mode</div>
+                        <div class="modes">
+                            <button class={standardClass} onclick={pickStandard}>
+                                <lightning-icon icon-name="utility:multi_select_checkbox" size="small"></lightning-icon>
+                                <span><b>Standard Selection</b><br/><span class="muted">Apply adjustment to all selected root products.</span></span>
+                            </button>
+                            <button class={advancedClass} onclick={pickAdvanced}>
+                                <lightning-icon icon-name="utility:table" size="small"></lightning-icon>
+                                <span><b>Advanced Selection</b><br/><span class="muted">Choose specific child line items using attribute grid and filter as needed.</span></span>
+                            </button>
+                        </div>
+                        <template lwc:if={isStandard}>
+                            <lightning-input type="checkbox" label="Add Adjustments to the child items of the parent child product line items" checked={includeChildren} onchange={toggleChildren}></lightning-input>
+                        </template>
+                    </div>
+                </template>
+
+                <template lwc:if={isAdvancedGrid}>
+                    <div class="adv">
+                        <div class="adv-products">
+                            <div class="adv-title">Product</div>
+                            <template for:each={products} for:item="p">
+                                <button key={p.key} class={p.cls} data-key={p.key} onclick={pickProduct}><span class="pname">{p.name}</span><span class="pcount">{p.label}</span></button>
+                            </template>
+                        </div>
+                        <div class="adv-grid">
+                            <div class="adv-bar">
+                                <span class="muted">Showing {gridRows.length} line items</span>
+                                <lightning-button variant="base" label={viewSelectedLabel} onclick={toggleSelectedOnly}></lightning-button>
+                            </div>
+                            <div class="grid-wrap">
+                                <table class="slds-table slds-table_cell-buffer slds-table_bordered">
+                                    <thead>
+                                        <tr>
+                                            <th><input type="checkbox" checked={allVisibleChecked} onchange={toggleAllAdvanced} aria-label="Select all visible"/></th>
+                                            <th>Line</th><th>Member/Group</th>
+                                            <template lwc:if={isAllProducts}><th>Product</th></template>
+                                            <template for:each={attrColumns} for:item="c"><th key={c.key}>{c.label}</th></template>
+                                            <th class="r">Monthly</th><th class="r">One Time</th>
+                                        </tr>
+                                        <tr class="filters">
+                                            <th></th>
+                                            <th><input class="slds-input fil" data-key="line" placeholder="Search" onkeyup={handleFilter}/></th>
+                                            <th><input class="slds-input fil" data-key="loc" placeholder="Search Member/Group" onkeyup={handleFilter}/></th>
+                                            <template lwc:if={isAllProducts}><th><input class="slds-input fil" data-key="product" placeholder="Search Product" onkeyup={handleFilter}/></th></template>
+                                            <template for:each={attrColumns} for:item="c"><th key={c.key}><input class="slds-input fil" data-key={c.key} placeholder="Search" onkeyup={handleFilter}/></th></template>
+                                            <th></th><th></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <template for:each={gridRows} for:item="l">
+                                            <tr key={l.Id}>
+                                                <td><input type="checkbox" data-id={l.Id} checked={l.checked} onchange={toggleAdvanced} aria-label="Select line"/></td>
+                                                <td class={l.indentClass}>{l.lineNumber}</td><td>{l.location}</td>
+                                                <template lwc:if={isAllProducts}><td class={l.indentClass}>{l.product}</td></template>
+                                                <template for:each={l.cells} for:item="c"><td key={c.key}>{c.value}</td></template>
+                                                <td class="r">{l.recurringLabel}</td><td class="r">{l.oneTimeLabel}</td>
+                                            </tr>
+                                        </template>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </template>
+
+                <template lwc:if={isAdjust}>
+                    <div class="panel">
+                        <div class="slds-button-group slds-m-bottom_small" role="group">
+                            <lightning-button label="One Time" variant={oneTimeVariant} onclick={setOneTime}></lightning-button>
+                            <lightning-button label="Monthly" variant={monthlyVariant} onclick={setMonthly}></lightning-button>
+                        </div>
+                        <template lwc:if={hasAdjustments}>
+                            <div class="applied">
+                                <div class="applied-title"><lightning-icon icon-name="utility:moneybag" size="x-small"></lightning-icon> Applied Adjustments</div>
+                                <template for:each={adjustmentRows} for:item="a">
+                                    <div key={a.key} class="applied-row"><span>Price Adjustment<div class="muted">{a.type}</div></span>
+                                        <span><b>{a.label}</b><lightning-button-icon icon-name="utility:close" variant="bare" size="small" alternative-text="Remove" data-idx={a.idx} onclick={remove} class="slds-m-left_x-small"></lightning-button-icon></span></div>
+                                </template>
+                            </div>
+                        </template>
+                        <div class="adj">
+                            <div class="adj-label"><lightning-icon icon-name="utility:price_book_entries" size="x-small"></lightning-icon> Price Adjustment</div>
+                            <lightning-combobox label="Adjust By" value={method} options={methodOptions} onchange={handleMethod}></lightning-combobox>
+                            <div class="slds-button-group" role="group">
+                                <lightning-button label="Discount" variant={discountVariant} onclick={setDiscount}></lightning-button>
+                                <lightning-button label="Upcharge" variant={upchargeVariant} onclick={setUpcharge}></lightning-button>
+                            </div>
+                            <lightning-input type="number" step="0.01" label={valueLabel} value={value} onchange={handleValue}></lightning-input>
+                            <lightning-button label="Add" icon-name="utility:add" onclick={add}></lightning-button>
+                        </div>
+                        <p class="applic"><lightning-icon icon-name="utility:info" size="xx-small" class="slds-m-right_xx-small"></lightning-icon>{applicabilityText}</p>
+                        <div class="demo">
+                            <lightning-input type="toggle" label="Demo: simulate transient lock errors on some lines (to show automatic + manual retry)" checked={injectDemo} onchange={toggleDemo} message-toggle-active="" message-toggle-inactive=""></lightning-input>
+                        </div>
+                    </div>
+                </template>
+                <template lwc:if={overLimit}><p class="err">{finalIds.length} lines exceeds the limit of {maxItems} lines per bulk operation.</p></template>
+                <template lwc:if={error}><p class="err">{error}</p></template>
+            </div>
+            <footer class="slds-modal__footer foot">
+                <div><template lwc:if={showPrevious}><lightning-button label="Previous" onclick={previous}></lightning-button></template></div>
+                <div class="dots"><template for:each={stepDots} for:item="d"><span key={d.key} class={d.cls}></span></template></div>
+                <div>
+                    <template lwc:if={isLast}><lightning-button variant="brand" label="Save" onclick={save} disabled={saveDisabled}></lightning-button></template>
+                    <template lwc:else><lightning-button variant="brand" label="Next" onclick={next} disabled={nextDisabled}></lightning-button></template>
+                </div>
+            </footer>
+        </div>
+    </section>
+    <div class="slds-backdrop slds-backdrop_open"></div>
+</template>

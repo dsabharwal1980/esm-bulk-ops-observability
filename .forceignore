@@ -1,0 +1,8 @@
+package.xml
+**/jsconfig.json
+**/.eslintrc.json
+**/__tests__/**
+**/node_modules/**
+**/uiBundles/*/build/**
+**/uiBundles/*/tsconfig.tsbuildinfo
+.DS_Store
