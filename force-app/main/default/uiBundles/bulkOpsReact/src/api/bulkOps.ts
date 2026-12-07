@@ -6,8 +6,8 @@
  */
 import { createDataSDK } from '@salesforce/platform-sdk';
 
-export type OpStatus = 'Queued' | 'Running' | 'Paused' | 'Cancelling' | 'Completed' | 'Partially Completed' | 'Failed' | 'Cancelled';
-export const ACTIVE: OpStatus[] = ['Queued', 'Running', 'Paused', 'Cancelling'];
+export type OpStatus = 'Queued' | 'Running' | 'Cancelling' | 'Completed' | 'Partially Completed' | 'Failed' | 'Cancelled';
+export const ACTIVE: OpStatus[] = ['Queued', 'Running', 'Cancelling'];
 
 export type Operation = {
   Id: string; Name: string; Status__c: OpStatus; Quote__c?: string; Quote__r?: { Name: string; Account?: { Name: string } };
@@ -74,8 +74,6 @@ export const api = {
   start: (quoteId: string, lineItemIds: string[], spec: Spec, injectDemoFailures: boolean) =>
     request<{ operationId: string }>('POST', '/start', { quoteId, lineItemIds, spec, injectDemoFailures }),
   retry: (operationId: string, itemIds: string[], spec?: Spec) => request<{ operationId: string }>('POST', '/retry', { operationId, itemIds, spec }),
-  pause: (operationId: string) => request('POST', '/pause', { operationId }),
-  resume: (operationId: string) => request('POST', '/resume', { operationId }),
   cancel: (operationId: string) => request('POST', '/cancel', { operationId }),
   forceRelease: (operationId: string) => request('POST', '/forceRelease', { operationId }),
 };

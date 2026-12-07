@@ -137,27 +137,26 @@ private class BulkPriceAdjustmentTest {
     }
 
     @IsTest
-    static void autoPauseWhenQuoteLockedByAnotherProcess() {
+    static void quoteLockedByAnotherProcessFailsAsTransientAndIsRetryable() {
         MockEngine m = new MockEngine();
         List<QuoteLineItem> ls = lines();
         for (Integer i = 0; i < 4; i++) m.lockFail.add(ls[i].Id); // every chargeable line is locked elsewhere
         BulkPriceAdjustmentService.engineOverride = m;
         Id opId = BulkPriceAdjustmentService.startAdjustment(quote().Id, ids(ls), spec(10), false);
-        runJob(opId);
+        runJob(opId); // automatic retry round, then the lines fail as Transient; the run finishes and unlocks the quote
         Bulk_Operation__c op = BulkPriceAdjustmentService.loadOp(opId);
-        System.assertEquals('Paused', op.Status__c, 'paused instead of failing lines');
-        System.assert(op.Last_Error__c.startsWith('Paused automatically'));
-        System.assertEquals(0, op.Failed_Items__c);
-        System.assertEquals(4, [SELECT COUNT() FROM Bulk_Operation_Item__c WHERE Bulk_Operation__c = :opId AND Status__c = 'Pending']);
+        System.assertEquals('Failed', op.Status__c);
+        System.assertEquals(4, [SELECT COUNT() FROM Bulk_Operation_Item__c WHERE Bulk_Operation__c = :opId AND Status__c = 'Failed' AND Error_Category__c = 'Transient']);
         System.assertEquals(100, [SELECT vlocity_cmt__RecurringCharge__c FROM QuoteLineItem WHERE Id = :ls[0].Id].vlocity_cmt__RecurringCharge__c, 'nothing changed');
+        System.assertEquals(null, [SELECT Active_Bulk_Operation__c FROM Quote WHERE Id = :quote().Id].Active_Bulk_Operation__c, 'quote unlocked');
 
         m.lockFail.clear(); // the other process finished
-        BulkPriceAdjustmentService.resumeOperation(opId);
-        System.assertEquals(null, BulkPriceAdjustmentService.loadOp(opId).Last_Error__c, 'reason cleared on resume');
-        runJob(opId);
-        op = BulkPriceAdjustmentService.loadOp(opId);
-        System.assertEquals('Completed', op.Status__c);
-        System.assertEquals(4, op.Succeeded_Items__c);
+        List<String> retryIds = new List<String>();
+        for (Bulk_Operation_Item__c it : [SELECT Id FROM Bulk_Operation_Item__c WHERE Bulk_Operation__c = :opId AND Status__c = 'Failed']) retryIds.add(it.Id);
+        Id childId = BulkPriceAdjustmentService.retryFailed(opId, retryIds, null);
+        runJob(childId);
+        System.assertEquals('Completed', BulkPriceAdjustmentService.loadOp(childId).Status__c);
+        System.assertEquals(4, BulkPriceAdjustmentService.loadOp(childId).Succeeded_Items__c);
     }
 
     @IsTest
@@ -186,20 +185,14 @@ private class BulkPriceAdjustmentTest {
     }
 
     @IsTest
-    static void pauseResumeCancelRunning() {
+    static void cancelRunning() {
         BulkPriceAdjustmentService.engineOverride = new MockEngine();
         Id opId = BulkPriceAdjustmentService.startAdjustment(quote().Id, ids(lines()), spec(5), true);
-        BulkPriceAdjustmentService.pauseOperation(opId);
-        runJob(opId); // paused: nothing happens
-        System.assertEquals(0, BulkPriceAdjustmentService.loadOp(opId).Succeeded_Items__c);
-        BulkPriceAdjustmentService.resumeOperation(opId);
         update new Bulk_Operation__c(Id = opId, Status__c = 'Running');
         BulkPriceAdjustmentService.cancelOperation(opId); // running -> cancelling
         System.assertEquals('Cancelling', BulkPriceAdjustmentService.loadOp(opId).Status__c);
         runJob(opId); // job completes the cancel
         System.assertEquals('Cancelled', BulkPriceAdjustmentService.loadOp(opId).Status__c);
-        try { BulkPriceAdjustmentService.pauseOperation(opId); System.assert(false); } catch (AuraHandledException e) {}
-        try { BulkPriceAdjustmentService.resumeOperation(opId); System.assert(false); } catch (AuraHandledException e) {}
         try { BulkPriceAdjustmentService.cancelOperation(opId); System.assert(false); } catch (AuraHandledException e) {}
         try { BulkPriceAdjustmentService.forceRelease(opId); System.assert(false); } catch (AuraHandledException e) {}
     }

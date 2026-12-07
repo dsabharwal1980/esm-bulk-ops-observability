@@ -7,7 +7,7 @@
  *   GET  /bulkops/operations?status=All      dashboard
  *   POST /bulkops/start                      {quoteId, lineItemIds[], spec{}, injectDemoFailures}
  *   POST /bulkops/retry                      {operationId, itemIds[], spec{}?, lineOverrides{itemId: [adjustment]}?}
- *   POST /bulkops/pause|resume|cancel|forceRelease   {operationId}
+ *   POST /bulkops/cancel|forceRelease               {operationId}
  */
 @RestResource(urlMapping='/bulkops/*')
 global with sharing class BulkOpsRestApi {
@@ -45,8 +45,7 @@ global with sharing class BulkOpsRestApi {
                 result = new Map<String, Object>{ 'operationId' => BulkPriceAdjustmentService.retryFailedWithOverrides(
                     opId, strings(b.get('itemIds')), b.get('spec') == null ? null : JSON.serialize(b.get('spec')),
                     b.get('lineOverrides') == null ? null : JSON.serialize(b.get('lineOverrides'))) };
-            } else if (r == 'pause') { BulkPriceAdjustmentService.pauseOperation(opId); result = ok(); }
-            else if (r == 'resume') { BulkPriceAdjustmentService.resumeOperation(opId); result = ok(); }
+            }
             else if (r == 'cancel') { BulkPriceAdjustmentService.cancelOperation(opId); result = ok(); }
             else if (r == 'forceRelease') { BulkPriceAdjustmentService.forceRelease(opId); result = ok(); }
             else { respond(404, new Map<String, Object>{ 'message' => 'Unknown action' }); return; }

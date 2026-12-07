@@ -3,7 +3,8 @@
  * - Per-line pre-validation: missing line, not applicable (no targeted charge), negative price, demo injection.
  * - One engine call for all applicable lines of the chunk; verifies every line changed.
  * - If the chunk call fails, rolls back and retries those lines one by one (own savepoint each) to attribute failures.
- * - Updates counts / throughput / ETA and publishes progress after every chunk; honours Pause/Cancel under a row lock.
+ * - Updates counts / throughput / ETA and publishes progress after every chunk; honours Cancel under a row lock.
+ * - Lines blocked by a record lock held by another process are retried automatically (bounded rounds), then failed as Transient (safe to retry).
  */
 public without sharing class BulkPriceAdjustmentJob {
 
@@ -19,7 +20,7 @@ public without sharing class BulkPriceAdjustmentJob {
             }
             op = BulkPriceAdjustmentService.loadOp(opId);
         }
-        if (op.Status__c != 'Running') return; // paused / cancelling / finished: leave lines pending
+        if (op.Status__c != 'Running') return; // cancelling / finished: leave lines pending
 
         BulkOpSpec spec = BulkOpSpec.parse(op.Request_Spec__c);
         // row-lock the items: a second job can never process the same line twice
@@ -41,12 +42,10 @@ public without sharing class BulkPriceAdjustmentJob {
 
         Long t0 = System.currentTimeMillis();
         Map<Id, BulkOpSpec> specOf = new Map<Id, BulkOpSpec>();          // per-line adjustment (retry edits) or the operation's
-        Map<Id, Decimal> retriesBefore = new Map<Id, Decimal>();
         Map<String, List<Bulk_Operation_Item__c>> groups = new Map<String, List<Bulk_Operation_Item__c>>(); // one engine call per distinct adjustment
         Integer toEngineCount = 0;
         for (Bulk_Operation_Item__c item : items) {
             item.Processed_At__c = System.now();
-            retriesBefore.put(item.Id, item.Retry_Count__c);
             BulkOpSpec is = spec.withOverride(item.Adjustment_Override__c);
             specOf.put(item.Id, is);
             QuoteLineItem l = lines.get((Id) item.Quote_Line_Item_Id__c);
@@ -65,7 +64,6 @@ public without sharing class BulkPriceAdjustmentJob {
             toEngineCount++;
         }
 
-        List<Bulk_Operation_Item__c> lockedItems = new List<Bulk_Operation_Item__c>();
         for (String key : groups.keySet()) {
             List<Bulk_Operation_Item__c> toEngine = groups.get(key);
             BulkOpSpec gs = specOf.get(toEngine[0].Id);
@@ -87,34 +85,11 @@ public without sharing class BulkPriceAdjustmentJob {
                 fallback.addAll(toEngine);
                 if (toEngine.size() > 1) BulkOpLog.append(op, 'Chunk retried line by line', 'System', toEngine.size() + ' line(s) · ' + String.valueOf(r.message).left(120));
             }
-            for (Bulk_Operation_Item__c it : fallback) if (processSingle(op, gs, it, s)) lockedItems.add(it);
+            for (Bulk_Operation_Item__c it : fallback) processSingle(op, gs, it, s);
         }
 
-        // every line of this chunk (2+ lines) was blocked by a record lock held by another process: the quote itself is locked,
-        // so pause instead of failing lines. A single locked line is a line-level lock and keeps the normal transient handling.
-        Boolean autoPause = lockedItems.size() >= 2 && lockedItems.size() == toEngineCount;
-        if (autoPause) {
-            for (Bulk_Operation_Item__c it : lockedItems) {
-                it.Status__c = 'Pending'; it.Error_Category__c = null; it.Error_Message__c = null;
-                it.Retry_Count__c = retriesBefore.get(it.Id); it.After_Value__c = null;
-            }
-        }
         update items;
         saveProgress(opId, op);
-        if (autoPause) pauseForLock(opId, lockedItems.size());
-    }
-
-    /** Puts a running operation into Paused because the quote/lines are locked by another process; the user resumes it. */
-    static void pauseForLock(Id opId, Integer n) {
-        Bulk_Operation__c f = BulkPriceAdjustmentService.lockOp(opId);
-        if (f.Status__c != 'Running') return;
-        String why = 'Paused automatically: the quote is locked by another process (' + n + ' line(s) could not be updated). '
-            + 'Nothing was changed on those lines. Resume once the other process has finished.';
-        Bulk_Operation__c u = new Bulk_Operation__c(Id = opId, Status__c = 'Paused', Last_Error__c = why, Lifecycle_Log__c = f.Lifecycle_Log__c);
-        BulkOpLog.append(u, 'Paused automatically', 'System', why);
-        update u;
-        f.Status__c = 'Paused';
-        BulkPriceAdjustmentService.publish(f);
     }
 
     /** one line, own savepoint: attributes a chunk failure to the exact line(s). Returns true when the line was blocked by a record lock. */
@@ -144,7 +119,7 @@ public without sharing class BulkPriceAdjustmentJob {
         catch (Exception e) { return new BulkPriceEngineResult(false, 500, e.getTypeName() + ': ' + e.getMessage()); }
     }
 
-    /** counts, throughput, ETA; never overwrites a Pause/Cancel issued meanwhile */
+    /** counts, throughput, ETA; never overwrites a Cancel issued meanwhile */
     static void saveProgress(Id opId, Bulk_Operation__c op) {
         Bulk_Operation__c fresh = BulkPriceAdjustmentService.lockOp(opId);
         Bulk_Operation__c u = new Bulk_Operation__c(Id = opId, Total_Items__c = 0);
@@ -165,14 +140,13 @@ public without sharing class BulkPriceAdjustmentJob {
     }
 
     /**
-     * After a batch run: honour Cancel/Pause, give left-over lines (transient errors or chunks lost to a platform limit)
+     * After a batch run: honour Cancel, give left-over lines (transient errors or chunks lost to a platform limit)
      * bounded extra rounds, otherwise complete the operation and unlock the quote.
      * @return true when another round is needed (caller starts it)
      */
     public static Boolean afterRun(Id opId, Boolean startBatch) {
         Bulk_Operation__c fresh = BulkPriceAdjustmentService.lockOp(opId);
         if (fresh.Status__c == 'Cancelling') { BulkPriceAdjustmentService.finishCancel(BulkPriceAdjustmentService.loadOp(opId), 'System'); return false; }
-        if (fresh.Status__c == 'Paused') { update new Bulk_Operation__c(Id = opId, Active_Job_Id__c = null); BulkPriceAdjustmentService.publish(fresh); return false; }
         if (fresh.Status__c != 'Running' && fresh.Status__c != 'Queued') return false;
         BulkOpSettings s = BulkOpSettings.get();
         List<Bulk_Operation_Item__c> left = [SELECT Id, Retry_Count__c FROM Bulk_Operation_Item__c WHERE Bulk_Operation__c = :opId AND Status__c = 'Pending' FOR UPDATE];
@@ -211,7 +185,7 @@ public without sharing class BulkPriceAdjustmentJob {
         } while (afterRun(opId, false) && ++guard < 5);
     }
 
-    /** keeps entries appended by users (pause/cancel) while this chunk ran, plus entries added by the job */
+    /** keeps entries appended by users (cancel) while this chunk ran, plus entries added by the job */
     static String mergeLog(String jobLog, String dbLog) {
         List<Object> a = String.isBlank(jobLog) ? new List<Object>() : (List<Object>) JSON.deserializeUntyped(jobLog);
         List<Object> b = String.isBlank(dbLog) ? new List<Object>() : (List<Object>) JSON.deserializeUntyped(dbLog);

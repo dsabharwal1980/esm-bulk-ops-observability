@@ -3,7 +3,7 @@
  * and a server-side quote lock. Wraps the existing ESM pricing engine (additive, no engine changes).
  */
 public with sharing class BulkPriceAdjustmentService {
-    public static final Set<String> ACTIVE = new Set<String>{ 'Queued', 'Running', 'Paused', 'Cancelling' };
+    public static final Set<String> ACTIVE = new Set<String>{ 'Queued', 'Running', 'Cancelling' };
     public static final Set<String> TERMINAL = new Set<String>{ 'Completed', 'Partially Completed', 'Failed', 'Cancelled' };
     @TestVisible static BulkPriceEngine engineOverride;
 
@@ -73,7 +73,7 @@ public with sharing class BulkPriceAdjustmentService {
             List<Bulk_Operation__c> children = [SELECT Id, Name, Status__c FROM Bulk_Operation__c WHERE Parent_Operation__c = :operationId ORDER BY CreatedDate];
             Map<String, String> retried = retriedLines(operationId); // line id -> retry operation that took it
             BulkOpSettings s = BulkOpSettings.get();
-            Boolean stalled = ACTIVE.contains(op.Status__c) && op.Status__c != 'Paused'
+            Boolean stalled = ACTIVE.contains(op.Status__c)
                 && (op.Last_Progress_At__c != null ? op.Last_Progress_At__c : op.CreatedDate) < System.now().addMinutes(-s.stallMinutes);
             // current prices for the retry preview / staleness check
             Set<Id> lineIds = new Set<Id>();
@@ -212,36 +212,10 @@ public with sharing class BulkPriceAdjustmentService {
         return res;
     }
 
-    @AuraEnabled
-    public static void pauseOperation(Id operationId) {
-        try {
-            Bulk_Operation__c op = lockOp(operationId);
-            if (op.Status__c != 'Running' && op.Status__c != 'Queued') throw new BulkOpException('Only a running operation can be paused (current status: ' + op.Status__c + ').');
-            Bulk_Operation__c u = new Bulk_Operation__c(Id = op.Id, Status__c = 'Paused', Lifecycle_Log__c = op.Lifecycle_Log__c);
-            BulkOpLog.append(u, 'Paused', BulkOpLog.currentUser(), 'The lines in progress finish; no further lines are picked up. The quote stays locked.');
-            update u;
-            op.Status__c = 'Paused'; publish(op);
-        } catch (Exception e) { throw aura(e); }
-    }
-
     /** Fresh copy of the operation with a row lock, so concurrent job / user updates never overwrite each other. */
     public static Bulk_Operation__c lockOp(Id opId) {
         return [SELECT Id, Name, Quote__c, Status__c, Total_Items__c, Succeeded_Items__c, Failed_Items__c, Not_Processed_Items__c, Not_Applicable_Items__c,
                        Lifecycle_Log__c, Started_At__c, Initiated_By__c FROM Bulk_Operation__c WHERE Id = :opId FOR UPDATE];
-    }
-
-    @AuraEnabled
-    public static void resumeOperation(Id operationId) {
-        try {
-            Bulk_Operation__c op = lockOp(operationId);
-            if (op.Status__c != 'Paused') throw new BulkOpException('Only a paused operation can be resumed (current status: ' + op.Status__c + ').');
-            Bulk_Operation__c u = new Bulk_Operation__c(Id = op.Id, Status__c = 'Running', Last_Progress_At__c = System.now(), Last_Error__c = null, Lifecycle_Log__c = op.Lifecycle_Log__c);
-            BulkOpLog.append(u, 'Resumed', BulkOpLog.currentUser(), '');
-            update u;
-            Bulk_Operation__c withJob = [SELECT Active_Job_Id__c FROM Bulk_Operation__c WHERE Id = :op.Id];
-            if (!jobActive(withJob.Active_Job_Id__c)) enqueue(op.Id); // a batch still finishing its scopes simply continues
-            op.Status__c = 'Running'; publish(op);
-        } catch (Exception e) { throw aura(e); }
     }
 
     @AuraEnabled

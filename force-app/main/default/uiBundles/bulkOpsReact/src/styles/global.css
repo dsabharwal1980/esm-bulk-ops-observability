@@ -95,7 +95,7 @@ a { cursor: pointer; }
 .row { cursor: pointer; } .row.on td { background: #eef4ff; }
 .retry { color: #8c4b02; }
 .mini { display: flex; height: .5rem; border-radius: .25rem; overflow: hidden; background: #e5e5e5; }
-.mini .ok { background: #2e844a; } .mini .fail { background: #dd7a01; }
+.mini > div { flex: none; height: 100%; } .mini .ok { background: #2e844a; } .mini .fail { background: #dd7a01; }
 
 .bar-na { background: #c9c9c9; transition: width .5s; } .c-na { color: #747474; }
 .st-na { color: #747474; }

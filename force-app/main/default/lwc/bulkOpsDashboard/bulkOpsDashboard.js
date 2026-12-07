@@ -5,7 +5,7 @@ import listOperations from '@salesforce/apex/BulkPriceAdjustmentService.listOper
 import { MessageContext, subscribe as lmsSubscribe, unsubscribe as lmsUnsubscribe, APPLICATION_SCOPE } from 'lightning/messageService';
 import BULK_OPS_CHANNEL from '@salesforce/messageChannel/BulkOpsChannel__c';
 
-const ACTIVE = ['Queued', 'Running', 'Paused', 'Cancelling'];
+const ACTIVE = ['Queued', 'Running', 'Cancelling'];
 
 export default class BulkOpsDashboard extends NavigationMixin(LightningElement) {
     @track data;
@@ -46,7 +46,7 @@ export default class BulkOpsDashboard extends NavigationMixin(LightningElement) 
     get byStatus() { return (this.data && this.data.byStatus) || {}; }
     count(...keys) { return keys.reduce((s, k) => s + (this.byStatus[k] || 0), 0); }
     get kRunning() { return this.count('Queued', 'Running', 'Cancelling'); }
-    get kPaused() { return this.count('Paused'); }
+    get kCompleted() { return this.count('Completed'); }
     get kNeedsRetry() { return this.rows.filter((r) => r.needsRetry).length; }
     get kSuccessRate() {
         const ok = Number(this.data ? this.data.itemsSucceeded30d : 0), f = Number(this.data ? this.data.itemsFailed30d : 0);
@@ -54,7 +54,7 @@ export default class BulkOpsDashboard extends NavigationMixin(LightningElement) 
     }
     get kLines() { const ok = Number(this.data ? this.data.itemsSucceeded30d : 0), f = Number(this.data ? this.data.itemsFailed30d : 0); return `${ok + f} lines · ${f} failed`; }
     get statusOptions() {
-        return ['All', 'Queued', 'Running', 'Paused', 'Cancelling', 'Completed', 'Partially Completed', 'Failed', 'Cancelled'].map((v) => ({ label: v === 'All' ? 'All statuses' : v, value: v }));
+        return ['All', 'Queued', 'Running', 'Cancelling', 'Completed', 'Partially Completed', 'Failed', 'Cancelled'].map((v) => ({ label: v === 'All' ? 'All statuses' : v, value: v }));
     }
     get allOps() { return (this.data && this.data.operations) || []; }
     get rows() {

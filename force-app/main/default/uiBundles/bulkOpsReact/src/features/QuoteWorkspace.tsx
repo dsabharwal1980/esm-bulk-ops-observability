@@ -22,7 +22,7 @@ export default function QuoteWorkspace() {
   const [selected, setSelected] = useState<string[]>([]);
   const [opId, setOpId] = useState<string>();
   const [tab, setTab] = useState<'summary' | 'location'>('summary');
-  const [rootsOnly, setRootsOnly] = useState(false);
+  const [rootsOnly, setRootsOnly] = useState(true); // as in the out-of-the-box summary: roots, with child status rolled up
   const [search, setSearch] = useState('');
   const [panel, setPanel] = useState(true);
   const [wizard, setWizard] = useState(false);
@@ -61,10 +61,24 @@ export default function QuoteWorkspace() {
     let attrs: Record<string, unknown> = {};
     try { attrs = l.vlocity_cmt__AttributeSelectedValues__c ? JSON.parse(l.vlocity_cmt__AttributeSelectedValues__c) : {}; } catch { attrs = {}; }
     return { id: l.Id, lineNumber: l.vlocity_cmt__LineNumber__c, product: l.Product2?.Name ?? '', action: l.vlocity_cmt__Action__c,
-      location: sa ? sa.Name + (sa.ShippingStreet ? ' · ' + sa.ShippingStreet : '') : '—', isChild: !!l.vlocity_cmt__ParentItemId__c, rootId: l.vlocity_cmt__RootItemId__c,
+      location: sa ? sa.Name + (sa.ShippingStreet ? ' · ' + sa.ShippingStreet : '') : '—', isChild: !!l.vlocity_cmt__ParentItemId__c, rootId: l.vlocity_cmt__RootItemId__c, assetRef: (l as any).vlocity_cmt__AssetReferenceId__c, rawStatus: s?.status,
       recurringCharge: l.vlocity_cmt__RecurringCharge__c, oneTimeCharge: l.vlocity_cmt__OneTimeCharge__c, recurringTotal: l.vlocity_cmt__RecurringTotal__c, oneTimeTotal: l.vlocity_cmt__OneTimeTotal__c,
       recurringLabel: money(l.vlocity_cmt__RecurringCharge__c), oneTimeLabel: money(l.vlocity_cmt__OneTimeCharge__c), attrs, status };
   }), [ctx, locked]);
+  // roll-up of child line outcomes onto each root line
+  const childLabel = useMemo(() => {
+    const byRoot = new Map<string, any[]>();
+    (lines as any[]).filter(l => l.isChild).forEach(c => { const k = c.rootId; if (!byRoot.has(k)) byRoot.set(k, []); byRoot.get(k)!.push(c); });
+    const out: Record<string, string> = {};
+    (lines as any[]).filter(l => !l.isChild).forEach(r => {
+      const kids = byRoot.get(r.assetRef) || byRoot.get(r.id) || [];
+      if (!kids.length) { out[r.id] = '—'; return; }
+      const n = (st: string) => kids.filter(k => k.rawStatus === st).length;
+      const parts = [['Succeeded', 'adjusted'], ['Failed', 'failed'], ['Pending', 'adjusting'], ['Not Applicable', 'not applicable'], ['Not Processed', 'not processed']].filter(([st]) => n(st)).map(([st, t]) => `${n(st)} ${t}`);
+      out[r.id] = `${kids.length} child line${kids.length === 1 ? '' : 's'}${parts.length ? ': ' + parts.join(' · ') : ''}`;
+    });
+    return out;
+  }, [lines]);
   const visible = lines.filter(l => (!rootsOnly || !l.isChild) && (!search || `${l.product} ${l.location} ${l.lineNumber}`.toLowerCase().includes(search.toLowerCase())));
   const allVisibleSelected = visible.length > 0 && visible.every(l => selected.includes(l.id));
   const locations = useMemo(() => {
@@ -148,7 +162,7 @@ export default function QuoteWorkspace() {
             <>
               <div className="toolbar">
                 <div className="slds-form-element slds-form-element_horizontal viewby"><label className="slds-form-element__label">View By</label>
-                  <div className="slds-form-element__control"><div className="slds-select_container"><select className="slds-select" value={rootsOnly ? 'root' : 'all'} onChange={e => setRootsOnly(e.target.value === 'root')}><option value="all">All lines</option><option value="root">Root products only</option></select></div></div></div>
+                  <div className="slds-form-element__control"><div className="slds-select_container"><select className="slds-select" value={rootsOnly ? 'root' : 'all'} onChange={e => setRootsOnly(e.target.value === 'root')}><option value="root">Root products (as in summary)</option><option value="all">All lines incl. child items</option></select></div></div></div>
                 <div className="slds-form-element search"><div className="slds-form-element__control slds-input-has-icon slds-input-has-icon_left">
                   <span className="slds-input__icon slds-input__icon_left"><Icon name="search" size="xx-small" /></span>
                   <input className="slds-input" type="search" placeholder="Search this list" value={search} onChange={e => setSearch(e.target.value)} /></div></div>
@@ -160,7 +174,7 @@ export default function QuoteWorkspace() {
                   <thead><tr className="slds-line-height_reset">
                     <th style={{ width: '2.75rem' }}>{!locked && <div className="slds-checkbox"><input type="checkbox" id="sel-all" checked={allVisibleSelected} onChange={e => setSelected(s => e.target.checked ? [...new Set([...s, ...visible.map(l => l.id)])] : s.filter(id => !visible.some(l => l.id === id)))} /><label className="slds-checkbox__label" htmlFor="sel-all"><span className="slds-checkbox_faux" /><span className="slds-assistive-text">Select all</span></label></div>}</th>
                     <th style={{ width: '6rem' }}>Line</th><th style={{ width: '11rem' }}>Member/Group</th><th>Product Name</th><th style={{ width: '6rem' }}>Action</th>
-                    <th className="r" style={{ width: '8rem' }}>Recurring Total</th><th className="r" style={{ width: '8rem' }}>One Time Total</th><th style={{ width: '20rem' }}>Pricing Status</th></tr></thead>
+                    <th className="r" style={{ width: '8rem' }}>Recurring Total</th><th className="r" style={{ width: '8rem' }}>One Time Total</th><th style={{ width: '17rem' }}>Pricing Status</th><th style={{ width: '14rem' }}>Child Lines Status</th></tr></thead>
                   <tbody>
                     {visible.map(l => (
                       <tr key={l.id} className={`slds-hint-parent ${l.status?.kind === 'run' ? 'row-run' : ''}`} aria-selected={selected.includes(l.id)}>
@@ -175,6 +189,7 @@ export default function QuoteWorkspace() {
                             <Icon name={l.status.kind === 'ok' ? 'success' : l.status.kind === 'fail' ? 'warning' : l.status.kind === 'run' ? 'sync' : 'ban'} size="xx-small" variant={l.status.kind === 'ok' ? 'success' : l.status.kind === 'fail' ? 'warning' : 'default'} className="slds-m-right_xx-small" />
                             {l.status.kind === 'fail' ? 'Failed: ' : ''}{l.status.text}</span>}
                         </td>
+                        <td className="slds-truncate slds-text-body_small" title={childLabel[l.id] || ''}>{l.isChild ? '' : childLabel[l.id]}</td>
                       </tr>
                     ))}
                   </tbody>

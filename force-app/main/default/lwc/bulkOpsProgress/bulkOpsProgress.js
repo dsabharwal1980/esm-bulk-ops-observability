@@ -2,16 +2,14 @@ import { LightningElement, api, track } from 'lwc';
 import { ShowToastEvent } from 'lightning/platformShowToastEvent';
 import { subscribe, unsubscribe, onError } from 'lightning/empApi';
 import getOperation from '@salesforce/apex/BulkPriceAdjustmentService.getOperation';
-import pauseOperation from '@salesforce/apex/BulkPriceAdjustmentService.pauseOperation';
-import resumeOperation from '@salesforce/apex/BulkPriceAdjustmentService.resumeOperation';
 import cancelOperation from '@salesforce/apex/BulkPriceAdjustmentService.cancelOperation';
 import retryFailed from '@salesforce/apex/BulkPriceAdjustmentService.retryFailedWithOverrides';
 import forceRelease from '@salesforce/apex/BulkPriceAdjustmentService.forceRelease';
 
-const ACTIVE = ['Queued', 'Running', 'Paused', 'Cancelling'];
+const ACTIVE = ['Queued', 'Running', 'Cancelling'];
 const CHANNEL = '/event/Bulk_Operation_Event__e';
 const STATUS_CLASS = {
-    Queued: 'pill pill_neutral', Running: 'pill pill_info', Paused: 'pill pill_warning', Cancelling: 'pill pill_warning',
+    Queued: 'pill pill_neutral', Running: 'pill pill_info', Cancelling: 'pill pill_warning',
     Completed: 'pill pill_success', 'Partially Completed': 'pill pill_warning', Failed: 'pill pill_error', Cancelled: 'pill pill_neutral'
 };
 const CAT_CLASS = { 'Business Rule': 'pill pill_warning', Transient: 'pill pill_info', 'Engine Error': 'pill pill_error' };
@@ -122,7 +120,6 @@ export default class BulkOpsProgress extends LightningElement {
         return out;
     }
     get hasBreakdown() { return this.breakdown.length > 1; }
-    get autoPauseReason() { return this.op && this.op.Status__c === 'Paused' && this.op.Last_Error__c ? this.op.Last_Error__c : null; }
     get hasNotProcessed() { return this.notProcessed > 0; }
     get startedLabel() { return this.op && this.op.Started_At__c ? this.time(this.op.Started_At__c) : '—'; }
     get elapsedLabel() {
@@ -135,7 +132,6 @@ export default class BulkOpsProgress extends LightningElement {
     get etaLabel() {
         if (!this.op) return '—';
         if (this.op.Completed_At__c) return `Finished ${this.time(this.op.Completed_At__c)}`;
-        if (this.op.Status__c === 'Paused') return 'Paused — resumes on request';
         if (!this.op.Estimated_Completion__c) return 'Calculating…';
         const left = (new Date(this.op.Estimated_Completion__c).getTime() - this.now) / 1000;
         return `${this.time(this.op.Estimated_Completion__c)} · ${left > 5 ? 'about ' + this.duration(left) + ' left' : 'finishing'}`;
@@ -150,15 +146,13 @@ export default class BulkOpsProgress extends LightningElement {
     get hasChildren() { return this.children.length > 0; }
     get stalled() { return this.data && this.data.stalled; }
 
-    get canPause() { return this.op && (this.op.Status__c === 'Running' || this.op.Status__c === 'Queued'); }
-    get canResume() { return this.op && this.op.Status__c === 'Paused'; }
     get canCancel() { return this.op && ACTIVE.includes(this.op.Status__c) && this.op.Status__c !== 'Cancelling'; }
     get retriedLines() { return (this.data && this.data.retriedLines) || {}; }
     get openFailedItems() { return this.failedItems.filter((i) => !i.retriedIn); }
     get canRetry() { return this.op && !ACTIVE.includes(this.op.Status__c) && this.openFailedItems.length > 0; }
     get canExport() { return this.failed > 0; }
     get retryLabel() { return `Retry failed (${this.openFailedItems.length})`; }
-    get notActionable() { return !this.canPause && !this.canResume && !this.canCancel && !this.canRetry && !this.canExport && !this.stalled; }
+    get notActionable() { return !this.canCancel && !this.canRetry && !this.canExport && !this.stalled; }
 
     get items() { return this.data ? this.data.items : []; }
     get failedItems() {
@@ -183,9 +177,7 @@ export default class BulkOpsProgress extends LightningElement {
         const pick = (ev) => {
             const e = (ev || '').toLowerCase();
             if (e.startsWith('created')) return ['utility:add', 'tl tl-neutral'];
-            if (e.startsWith('paused automatically')) return ['utility:lock', 'tl tl-warn'];
-            if (e.startsWith('paused')) return ['utility:pause', 'tl tl-warn'];
-            if (e.startsWith('started') || e.startsWith('resumed')) return ['utility:play', 'tl tl-info'];
+            if (e.startsWith('started')) return ['utility:play', 'tl tl-info'];
             if (e.startsWith('cancel') || e.startsWith('lock force')) return ['utility:close', 'tl tl-neutral'];
             if (e.startsWith('completed')) return ['utility:success', 'tl tl-ok'];
             if (e.startsWith('partially')) return ['utility:warning', 'tl tl-warn'];
@@ -301,8 +293,6 @@ export default class BulkOpsProgress extends LightningElement {
     }
 
     // ---------- commands
-    async doPause() { await this.run(pauseOperation, 'Pausing — the line in progress will finish first.'); }
-    async doResume() { await this.run(resumeOperation, 'Resumed.'); }
     doCancel() { this.showCancel = true; }
     closeCancel() { this.showCancel = false; }
     async confirmCancel() { this.showCancel = false; await this.run(cancelOperation, 'Cancelling — lines already adjusted are kept.'); }

@@ -7,7 +7,7 @@ import { RetryModal } from './RetryModal';
 import { useToast } from '@/components/slds/Toast';
 
 export const STATUS_PILL: Record<string, string> = {
-  Queued: 'pill pill_neutral', Running: 'pill pill_info', Paused: 'pill pill_warning', Cancelling: 'pill pill_warning',
+  Queued: 'pill pill_neutral', Running: 'pill pill_info', Cancelling: 'pill pill_warning',
   Completed: 'pill pill_success', 'Partially Completed': 'pill pill_warning', Failed: 'pill pill_error', Cancelled: 'pill pill_neutral',
 };
 const CAT_PILL: Record<string, string> = { 'Business Rule': 'pill pill_warning', Transient: 'pill pill_info', 'Engine Error': 'pill pill_error' };
@@ -64,7 +64,6 @@ export function OperationPanel({ operationId, onStatusChange, onSelectOperation 
   const end = op.Completed_At__c ? new Date(op.Completed_At__c).getTime() : now;
   let eta = 'Calculating…', etaHint = '';
   if (op.Completed_At__c) eta = `Finished ${time(op.Completed_At__c)}`;
-  else if (op.Status__c === 'Paused') eta = 'Paused — resumes on request';
   else if (op.Estimated_Completion__c) {
     const left = (new Date(op.Estimated_Completion__c).getTime() - now) / 1000;
     eta = `${time(op.Estimated_Completion__c)} · ${left > 5 ? 'about ' + duration(left) + ' left' : 'finishing'}`;
@@ -120,7 +119,6 @@ export function OperationPanel({ operationId, onStatusChange, onSelectOperation 
       </div>
       {c.na > 0 && <div className="slds-text-body_small slds-text-color_weak slds-m-top_xxx-small">{c.na} line{c.na === 1 ? '' : 's'} skipped – no charge of this type to adjust (not applicable)</div>}
       {breakdown.length > 1 && <div className="breakdown slds-text-body_small">{breakdown.map(b => <div key={b.label}><b>{b.label} ({b.total})</b> {b.text}</div>)}</div>}
-      {op.Status__c === 'Paused' && op.Last_Error__c && <div className="slds-notify slds-notify_alert slds-alert_warning bop-alert" role="alert">{op.Last_Error__c}</div>}
 
       <div className="timing">
         <div className="eta"><div className="lbl">Estimated completion</div><div className="val eta-val">{eta}</div><div className="hint">{etaHint}</div></div>
@@ -137,8 +135,6 @@ export function OperationPanel({ operationId, onStatusChange, onSelectOperation 
       )}
 
       <div className="actions">
-        {(op.Status__c === 'Running' || op.Status__c === 'Queued') && <button className="slds-button slds-button_neutral" disabled={busy} onClick={() => run(api.pause, 'Pausing — the line in progress finishes first.')}><ButtonIconInline name="pause" />Pause</button>}
-        {op.Status__c === 'Paused' && <button className="slds-button slds-button_neutral" disabled={busy} onClick={() => run(api.resume, 'Resumed.')}><ButtonIconInline name="play" />Resume</button>}
         {active && op.Status__c !== 'Cancelling' && <button className="slds-button slds-button_neutral" disabled={busy} onClick={() => setShowCancel(true)}><ButtonIconInline name="close" />Cancel</button>}
         {canRetry && <button className="slds-button slds-button_brand" disabled={busy} onClick={() => setShowRetry(true)}><ButtonIconInline name="refresh" />Retry failed ({openFailed.length})</button>}
         {c.fail > 0 && <button className="slds-button slds-button_neutral" onClick={exportCsv}><ButtonIconInline name="download" />Export failures</button>}

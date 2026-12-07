@@ -48,11 +48,6 @@
                 <div><div class="lbl">Throughput</div><div class="val">{avgLabel}</div></div>
             </div>
 
-            <template lwc:if={autoPauseReason}>
-                <div class="slds-notify slds-notify_alert slds-alert_warning bop-alert" role="alert">
-                    <lightning-icon icon-name="utility:lock" size="x-small" class="slds-m-right_x-small"></lightning-icon>{autoPauseReason}
-                </div>
-            </template>
             <template lwc:if={stalled}>
                 <div class="slds-notify slds-notify_alert slds-alert_warning bop-alert" role="alert">
                     No progress for several minutes. You can stop this run and unlock the quote; lines already adjusted are kept.
@@ -61,8 +56,6 @@
             </template>
 
             <div class="actions">
-                <template lwc:if={canPause}><lightning-button label="Pause" icon-name="utility:pause" onclick={doPause} disabled={busy}></lightning-button></template>
-                <template lwc:if={canResume}><lightning-button label="Resume" icon-name="utility:play" onclick={doResume} disabled={busy}></lightning-button></template>
                 <template lwc:if={canCancel}><lightning-button label="Cancel" icon-name="utility:close" onclick={doCancel} disabled={busy}></lightning-button></template>
                 <template lwc:if={canRetry}><lightning-button variant="brand" label={retryLabel} icon-name="utility:refresh" onclick={openRetry} disabled={busy}></lightning-button></template>
                 <template lwc:if={canExport}><lightning-button label="Export failures" icon-name="utility:download" onclick={exportCsv}></lightning-button></template>

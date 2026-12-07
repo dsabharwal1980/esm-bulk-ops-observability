@@ -47,8 +47,7 @@ private class BulkOpsRestApiTest {
         Map<String, Object> started = call('POST', '/bulkops/start', '{"quoteId":"' + q.Id + '","lineItemIds":' + JSON.serialize(lineIds) + ',"spec":' + spec + ',"injectDemoFailures":false}');
         System.assertEquals(200, started.get('status'), started);
         Id opId = (Id) String.valueOf(((Map<String, Object>) started.get('body')).get('operationId'));
-        System.assertEquals(200, call('POST', '/bulkops/pause', '{"operationId":"' + opId + '"}').get('status'));
-        System.assertEquals(200, call('POST', '/bulkops/resume', '{"operationId":"' + opId + '"}').get('status'));
+        System.assertEquals(404, call('POST', '/bulkops/pause', '{"operationId":"' + opId + '"}').get('status'), 'pause is not offered');
         BulkOpLockGuard.bypass = true;
         BulkPriceAdjustmentJob.runSync(opId);
         BulkOpLockGuard.bypass = false;

@@ -8,7 +8,7 @@ import { MessageContext, publish, subscribe as lmsSubscribe, unsubscribe as lmsU
 import BULK_OPS_CHANNEL from '@salesforce/messageChannel/BulkOpsChannel__c';
 
 const CHANNEL = '/event/Bulk_Operation_Event__e';
-const ACTIVE = ['Queued', 'Running', 'Paused', 'Cancelling'];
+const ACTIVE = ['Queued', 'Running', 'Cancelling'];
 
 export default class BulkOpsQuoteWorkspace extends NavigationMixin(LightningElement) {
     @api recordId;
@@ -124,11 +124,7 @@ export default class BulkOpsQuoteWorkspace extends NavigationMixin(LightningElem
             let statusLabel = '', statusIcon = '', statusClass = '';
             if (s) {
                 const inActive = this.isLocked && s.operationId === this.ctx.activeOperationId;
-                const paused = this.activeOp && this.activeOp.Status__c === 'Paused';
-                if (inActive && s.status === 'Pending') {
-                    statusLabel = paused ? `Paused · ${s.operationName}` : `Adjusting · ${s.operationName}`;
-                    statusIcon = paused ? 'utility:pause' : 'utility:spinner'; statusClass = 'st-run';
-                }
+                if (inActive && s.status === 'Pending') { statusLabel = `Adjusting · ${s.operationName}`; statusIcon = 'utility:spinner'; statusClass = 'st-run'; }
                 else if (s.status === 'Succeeded') { statusLabel = `Adjusted · ${s.operationName}`; statusIcon = 'utility:success'; statusClass = 'st-ok'; }
                 else if (s.status === 'Failed') { statusLabel = `Failed: ${s.message}`; statusIcon = 'utility:warning'; statusClass = 'st-fail'; }
                 else if (s.status === 'Not Processed') { statusLabel = `Not processed (${s.operationName} cancelled)`; statusIcon = 'utility:ban'; statusClass = 'st-np'; }

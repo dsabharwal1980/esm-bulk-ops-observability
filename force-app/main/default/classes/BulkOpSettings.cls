@@ -5,7 +5,7 @@ public with sharing class BulkOpSettings {
     public Integer retentionDays = 90;
     public Integer cpuBudgetMs = 30000;
     public Integer stallMinutes = 5;
-    /** lines per queueable execution: small chunks give live progress/ETA and fast pause/cancel (native ESM uses 3) */
+    /** lines per queueable execution: small chunks give live progress/ETA and fast cancel (native ESM uses 3) */
     public Integer itemsPerExecution = 3;
     /** Baseline seconds per line used for the initial ETA before real timings exist (measured ~2.7s/line in this org). */
     public Decimal baselineSecondsPerItem = 3;

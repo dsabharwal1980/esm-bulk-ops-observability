@@ -6,7 +6,7 @@ import { onLightningMessage, reportHeight } from '@/lib/hostBridge';
 import { Icon } from '@/components/slds/Icon';
 import { OperationPanel, STATUS_PILL } from './OperationPanel';
 
-const STATUSES = ['All', 'Queued', 'Running', 'Paused', 'Cancelling', 'Completed', 'Partially Completed', 'Failed', 'Cancelled'];
+const STATUSES = ['All', 'Queued', 'Running', 'Cancelling', 'Completed', 'Partially Completed', 'Failed', 'Cancelled'];
 
 export default function Dashboard() {
   const [data, setData] = useState<D | null>(null);
@@ -29,11 +29,14 @@ export default function Dashboard() {
   useEffect(() => { reportHeight(); });
 
   const ops = data?.operations ?? [];
-  const retried = new Set(ops.filter(o => o.Parent_Operation__r).map(o => o.Parent_Operation__r!.Name));
+  // lines already taken by retries, per parent: a parent needs a decision while failures exceed retried lines
+  const retriedCount: Record<string, number> = {};
+  ops.filter(o => o.Parent_Operation__r).forEach(o => { const k = o.Parent_Operation__r!.Name; retriedCount[k] = (retriedCount[k] || 0) + (o.Total_Items__c ?? 0); });
+  const openFailures = (o: typeof ops[number]) => (o.Failed_Items__c ?? 0) - (retriedCount[o.Name] || 0);
   const by = data?.byStatus ?? {};
   const n = (...k: string[]) => k.reduce((s, x) => s + (by[x] || 0), 0);
   const ok = Number(data?.itemsSucceeded30d ?? 0), fail = Number(data?.itemsFailed30d ?? 0);
-  const needRetry = ops.filter(o => (o.Status__c === 'Partially Completed' || o.Status__c === 'Failed') && (o.Failed_Items__c ?? 0) > 0 && !retried.has(o.Name)).length;
+  const needRetry = ops.filter(o => (o.Status__c === 'Partially Completed' || o.Status__c === 'Failed') && openFailures(o) > 0).length;
   const selected = ops.find(o => o.Id === sel);
 
   return (
@@ -44,7 +47,7 @@ export default function Dashboard() {
         <p>Every bulk price adjustment with live progress, estimated completion, per-line failures and retry lineage — no waiting on a spinner.</p>
       </div>
       <div className="kpis">
-        {[['Running now', n('Queued', 'Running', 'Cancelling')], ['Paused', n('Paused')], ['Need a retry decision', needRetry], ['Line success rate (30 days)', ok + fail ? `${Math.round((ok / (ok + fail)) * 1000) / 10}%` : '—', `${ok + fail} lines · ${fail} failed`]].map(([l, v, s]) => (
+        {[['Running now', n('Queued', 'Running', 'Cancelling')], ['Completed', n('Completed')], ['Need a retry decision', needRetry], ['Line success rate (30 days)', ok + fail ? `${Math.round((ok / (ok + fail)) * 1000) / 10}%` : '—', `${ok + fail} lines · ${fail} failed`]].map(([l, v, s]) => (
           <article key={String(l)} className="slds-card kpi"><div className="slds-text-body_small slds-text-color_weak">{l}</div><div className="num">{v}</div>{s && <div className="slds-text-body_small slds-text-color_weak">{s}</div>}</article>
         ))}
       </div>
@@ -61,13 +64,13 @@ export default function Dashboard() {
               <thead><tr className="slds-line-height_reset"><th>Operation</th><th>Quote</th><th>Status</th><th style={{ width: '14rem' }}>Progress</th><th>Completed / ETA</th><th>Initiated by</th></tr></thead>
               <tbody>
                 {ops.map(o => {
-                  const t = o.Total_Items__c ?? 0, s = o.Succeeded_Items__c ?? 0, f = o.Failed_Items__c ?? 0, active = ACTIVE.includes(o.Status__c);
+                  const na = o.Not_Applicable_Items__c ?? 0, t = Math.max(0, (o.Total_Items__c ?? 0) - na), s = o.Succeeded_Items__c ?? 0, f = o.Failed_Items__c ?? 0, active = ACTIVE.includes(o.Status__c); // progress over applicable lines
                   return (
                     <tr key={o.Id} className={`slds-hint-parent row ${o.Id === sel ? 'on' : ''}`} onClick={() => setSel(o.Id)}>
                       <td><b>{o.Name}</b>{o.Parent_Operation__r && <div className="slds-text-body_small slds-text-color_weak">retry of {o.Parent_Operation__r.Name}</div>}<div className="slds-text-body_small slds-text-color_weak">{o.Adjustment_Summary__c}</div></td>
                       <td>{o.Quote__r?.Name}<div className="slds-text-body_small slds-text-color_weak">{o.Quote__r?.Account?.Name}</div></td>
-                      <td><span className={STATUS_PILL[o.Status__c]}>{o.Status__c}</span>{(o.Status__c === 'Partially Completed' || o.Status__c === 'Failed') && f > 0 && !retried.has(o.Name) && <div className="slds-text-body_small retry">retry pending</div>}</td>
-                      <td><div className="mini"><div className="ok" style={{ width: `${t ? (s / t) * 100 : 0}%` }} /><div className="fail" style={{ width: `${t ? (f / t) * 100 : 0}%` }} /></div><div className="slds-text-body_small slds-text-color_weak">{s + f}/{t} · {f} failed</div></td>
+                      <td><span className={STATUS_PILL[o.Status__c]}>{o.Status__c}</span>{(o.Status__c === 'Partially Completed' || o.Status__c === 'Failed') && openFailures(o) > 0 && <div className="slds-text-body_small retry">retry pending</div>}</td>
+                      <td><div className="mini"><div className="ok" style={{ width: `${t ? (s / t) * 100 : 0}%` }} /><div className="fail" style={{ width: `${t ? (f / t) * 100 : 0}%` }} /></div><div className="slds-text-body_small slds-text-color_weak">{s + f}/{t} applicable · {f} failed{na ? ` · ${na} n/a` : ''}</div></td>
                       <td className="slds-text-body_small">{active ? (o.Estimated_Completion__c ? `ETA ${time(o.Estimated_Completion__c)}` : 'ETA calculating') : dateTime(o.Completed_At__c)}</td>
                       <td className="slds-text-body_small">{o.Initiated_By__r?.Name}</td>
                     </tr>
