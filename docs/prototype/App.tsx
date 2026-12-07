@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   Badge, Button, Card, CardContent, CardHeader, CardTitle, CardDescription, Checkbox, Input, Label,
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch, Separator,
@@ -141,7 +141,8 @@ function tick(w) {
       let res;
       if (isQuoteAdj) {
         const line = lines.find((l) => l.id === it.lineId);
-        res = evaluate(line, op, w.scenario, op.spec);
+        const ispec = it.spec || op.spec; // per-line edited adjustment from the retry dialog
+        res = evaluate(line, op, w.scenario, ispec);
         const before = op.spec.charge === "one" ? line.one : line.rec;
         if (!res.ok && res.cls === "Transient" && it.retryCount < w.settings.autoRetry) {
           items[idx] = { ...it, retryCount: it.retryCount + 1 };
@@ -149,11 +150,11 @@ function tick(w) {
           continue;
         }
         if (res.ok) {
-          lines = lines.map((l) => (l.id === line.id ? { ...l, [op.spec.charge === "one" ? "one" : "rec"]: res.next, ver: l.ver + 1, opId: null, last: { ok: true, opId: op.id, label: op.spec.adjustments.map(adjLabel).join(", ") } } : l));
-          items[idx] = { ...it, status: "Succeeded", before, after: res.next, payload: payload(line, op.spec, before, res.next) };
+          lines = lines.map((l) => (l.id === line.id ? { ...l, [op.spec.charge === "one" ? "one" : "rec"]: res.next, ver: l.ver + 1, opId: null, last: { ok: true, opId: op.id, label: ispec.adjustments.map(adjLabel).join(", ") } } : l));
+          items[idx] = { ...it, status: "Succeeded", before, after: res.next, payload: payload(line, ispec, before, res.next) };
         } else {
           lines = lines.map((l) => (l.id === line.id ? { ...l, opId: null, last: { ok: false, opId: op.id, code: res.code, msg: res.msg } } : l));
-          items[idx] = { ...it, status: "Failed", before, after: null, code: res.code, cls: res.cls, error: res.msg, failedAt: clock(), snapVer: line.ver, payload: payload(line, op.spec, before, res.next) };
+          items[idx] = { ...it, status: "Failed", before, after: null, code: res.code, cls: res.cls, error: res.msg, failedAt: clock(), snapVer: line.ver, payload: payload(line, ispec, before, res.next) };
         }
       } else {
         const f = it.planned && !(op.parentId && it.planned.cls !== "Non-retryable") ? it.planned : null;
@@ -219,7 +220,7 @@ function ActionsRow({ op, act, compact }) {
       {["Running"].includes(op.status) && <Button size={size} variant="secondary" onClick={() => act("pause", op.id)}><Pause />Pause</Button>}
       {op.status === "Paused" && <Button size={size} variant="secondary" onClick={() => act("resume", op.id)}><Play />Resume</Button>}
       {["Queued", "Running", "Paused"].includes(op.status) && <Button size={size} variant="outline" onClick={() => act("cancel", op.id)}><X />Cancel</Button>}
-      {["Partially Completed", "Failed"].includes(op.status) && c.fail > 0 && !op.childIds.length && <Button size={size} onClick={() => act("retry", op.id)}><RotateCcw />Retry failed ({c.fail})</Button>}
+      {["Partially Completed", "Failed"].includes(op.status) && c.fail - (op.retriedIds || []).length > 0 && <Button size={size} onClick={() => act("retry", op.id)}><RotateCcw />Retry failed ({c.fail - (op.retriedIds || []).length})</Button>}
       {c.fail > 0 && <Button size={size} variant="outline" onClick={() => act("export", op.id)}><FileDown />Export failures</Button>}
     </div>
   );
@@ -355,17 +356,19 @@ function BulkAdjustWizard({ open, onClose, lines, selectedIds, onSave, maxItems 
 
 /* ------------------------------------------------------------------ Retry failed dialog */
 function RetryDialog({ op, lines, scenario, onClose, onConfirm }) {
-  const failed = op ? op.items.filter((i) => i.status === "Failed") : [];
+  const failed = op ? op.items.filter((i) => i.status === "Failed" && !(op.retriedIds || []).includes(i.lineId)) : [];
   const [sel, setSel] = useState([]);
   const [edit, setEdit] = useState(false);
   const [spec, setSpec] = useState(op ? op.spec : null);
-  useEffect(() => { if (op) { setSel(failed.filter((i) => i.cls !== "Non-retryable").map((i) => i.lineId)); setEdit(false); setSpec(op.spec); } }, [op && op.id]);
+  const [lineSpecs, setLineSpecs] = useState({}); // "Edit for this line": own adjustment per failed line
+  const [editing, setEditing] = useState(null);
+  useEffect(() => { if (op) { setSel(failed.filter((i) => i.cls !== "Non-retryable").map((i) => i.lineId)); setEdit(false); setSpec(op.spec); setLineSpecs({}); setEditing(null); } }, [op && op.id]);
   if (!op) return null;
   const isQuote = op.quote === QUOTE;
   const predict = (it) => {
     if (!isQuote) return it.cls === "Non-retryable" ? false : true;
     const line = lines.find((l) => l.id === it.lineId);
-    return evaluate(line, { parentId: op.id }, scenario, spec).ok;
+    return evaluate(line, { parentId: op.id }, scenario, lineSpecs[it.lineId] || spec).ok;
   };
   const willFail = failed.filter((i) => sel.includes(i.lineId) && !predict(i)).length;
   return (
@@ -386,20 +389,27 @@ function RetryDialog({ op, lines, scenario, onClose, onConfirm }) {
             {edit && <AdjustmentEditor spec={spec} setSpec={setSpec} />}
             <div className="overflow-x-auto rounded-lg border border-border">
               <Table>
-                <TableHeader><TableRow><TableHead className="w-10" /><TableHead>Item</TableHead><TableHead>Failure</TableHead><TableHead>Class</TableHead><TableHead>Unchanged since failure</TableHead><TableHead>Expected on retry</TableHead></TableRow></TableHeader>
+                <TableHeader><TableRow><TableHead className="w-10" /><TableHead>Item</TableHead><TableHead>Failure</TableHead><TableHead>Class</TableHead><TableHead>Adjustment for this line</TableHead><TableHead>Unchanged since failure</TableHead><TableHead>Expected on retry</TableHead></TableRow></TableHeader>
                 <TableBody>{failed.slice(0, 40).map((it) => {
                   const ok = predict(it);
                   const line = isQuote ? lines.find((l) => l.id === it.lineId) : null;
                   const fresh = !line || line.ver === it.snapVer;
+                  const own = lineSpecs[it.lineId];
                   return (
-                    <TableRow key={it.lineId}>
+                    <Fragment key={it.lineId}>
+                    <TableRow>
                       <TableCell><Checkbox disabled={it.cls === "Non-retryable"} checked={sel.includes(it.lineId)} onCheckedChange={(v) => setSel(v ? [...sel, it.lineId] : sel.filter((x) => x !== it.lineId))} aria-label={`Retry ${it.lineId}`} /></TableCell>
                       <TableCell className="text-sm"><div className="font-medium">{it.label}</div><div className="text-muted-foreground">{it.product}</div></TableCell>
                       <TableCell className="max-w-xs text-sm">{it.error}</TableCell>
                       <TableCell><Badge variant={CLASS_VARIANT[it.cls]}>{it.cls}</Badge></TableCell>
+                      <TableCell className="text-sm">{isQuote ? <div className="grid gap-1"><span className="font-medium">{(own || spec).adjustments.map(adjLabel).join(", ")}{own && <Badge variant="secondary" className="ml-1">edited</Badge>}</span>
+                        <span className="flex gap-2"><Button size="xs" variant="ghost" onClick={() => { if (!own) setLineSpecs({ ...lineSpecs, [it.lineId]: JSON.parse(JSON.stringify(spec)) }); setEditing(editing === it.lineId ? null : it.lineId); if (!sel.includes(it.lineId)) setSel([...sel, it.lineId]); }}>Edit for this line</Button>
+                        {own && <Button size="xs" variant="ghost" onClick={() => { const n = { ...lineSpecs }; delete n[it.lineId]; setLineSpecs(n); setEditing(null); }}>Reset</Button>}</span></div> : <span className="text-muted-foreground">–</span>}</TableCell>
                       <TableCell className="text-sm">{fresh ? <span className="flex items-center gap-1"><CircleCheck className="size-4" />Yes</span> : <Badge variant="warning">Needs review</Badge>}</TableCell>
                       <TableCell className="text-sm">{it.cls === "Non-retryable" ? <span className="text-muted-foreground">Excluded · fix at source</span> : ok ? <Badge variant="success">Likely to succeed</Badge> : <Badge variant="warning">Will fail again</Badge>}</TableCell>
-                    </TableRow>);
+                    </TableRow>
+                    {editing === it.lineId && <TableRow><TableCell /><TableCell colSpan={6}><AdjustmentEditor spec={lineSpecs[it.lineId]} setSpec={(s) => setLineSpecs((p) => ({ ...p, [it.lineId]: typeof s === "function" ? s(p[it.lineId]) : s }))} /></TableCell></TableRow>}
+                    </Fragment>);
                 })}</TableBody>
               </Table>
             </div>
@@ -409,7 +419,8 @@ function RetryDialog({ op, lines, scenario, onClose, onConfirm }) {
         </DialogBody>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
-          <Button disabled={!sel.length || (isQuote && !spec.adjustments.length)} onClick={() => onConfirm(op.id, sel, spec)}><RotateCcw />Retry {sel.length} item{sel.length === 1 ? "" : "s"}</Button>
+          {Object.keys(lineSpecs).filter((k) => sel.includes(k)).length > 0 && <span className="mr-auto text-sm text-muted-foreground">{Object.keys(lineSpecs).filter((k) => sel.includes(k)).length} line(s) use their own edited adjustment</span>}
+          <Button disabled={!sel.length || (isQuote && !spec.adjustments.length)} onClick={() => onConfirm(op.id, sel, spec, lineSpecs)}><RotateCcw />Retry {sel.length} item{sel.length === 1 ? "" : "s"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -761,6 +772,7 @@ export default function App() {
   const [opId, setOpId] = useState("BOP-1031");
   const [tab, setTab] = useState("items");
   const [retryOp, setRetryOp] = useState(null);
+  const [cancelOp, setCancelOp] = useState(null);
   const [exportOp, setExportOp] = useState(null);
   const [bell, setBell] = useState(false);
   const [legacy, setLegacy] = useState(false);
@@ -778,6 +790,8 @@ export default function App() {
   const act = (kind, id) => {
     const op = w.ops.find((o) => o.id === id);
     if (kind === "retry") return setRetryOp(op);
+    if (kind === "cancel") return setCancelOp(op); // confirm first (revision 2)
+    if (kind === "cancelConfirmed") { setCancelOp(null); kind = "cancel"; }
     if (kind === "export") return setExportOp(op);
     setW((p) => {
       let lines = p.lines;
@@ -795,16 +809,17 @@ export default function App() {
       return { ...p, ops, lines };
     });
   };
-  const confirmRetry = (parentId, lineIds, spec) => {
+  const confirmRetry = (parentId, lineIds, spec, lineSpecs = {}) => {
     setRetryOp(null);
     setW((p) => {
       const parent = p.ops.find((o) => o.id === parentId);
       const isQuote = parent.quote === QUOTE;
       const id = isQuote ? "BOP-" + (1040 + p.ops.filter((o) => o.quote === QUOTE).length) : "BOP-" + (1100 + p.ops.length);
       const child = { ...parent, id, status: "Queued", parentId, childIds: [], createdAt: clock(), startedAt: null, completedAt: null, correlationId: corr(), initiatedBy: isQuote ? USER : "Support Engineer", spec: isQuote ? spec : parent.spec, rate: 1,
-        items: parent.items.filter((i) => lineIds.includes(i.lineId)).map((i) => ({ lineId: i.lineId, label: i.label, product: i.product, status: "Pending", retryCount: 0, planned: i.planned || null })),
+        items: parent.items.filter((i) => lineIds.includes(i.lineId)).map((i) => ({ lineId: i.lineId, label: i.label, product: i.product, status: "Pending", retryCount: 0, planned: i.planned || null, spec: lineSpecs[i.lineId] || null })),
         events: [{ ts: clock(), event: "Created (Queued)", actor: isQuote ? USER : "Support Engineer", detail: `Retry of ${parentId} · ${lineIds.length} failed items${isQuote && specLabel(spec) !== specLabel(parent.spec) ? " · adjustment edited to " + specLabel(spec) : ""}` }] };
-      const ops = p.ops.map((o) => (o.id === parentId ? { ...o, childIds: [...o.childIds, id], events: ev(o, "Retry Failed", `Child ${id} created with ${lineIds.length} items`) } : o));
+      const edited = Object.keys(lineSpecs).filter((k) => lineIds.includes(k)).length;
+      const ops = p.ops.map((o) => (o.id === parentId ? { ...o, childIds: [...o.childIds, id], retriedIds: [...(o.retriedIds || []), ...lineIds], events: ev(o, "Retry Failed", `Child ${id} created with ${lineIds.length} items${edited ? ` · ${edited} with their own edited adjustment` : ""}`) } : o));
       const lines = isQuote ? p.lines.map((l) => (lineIds.includes(l.id) ? { ...l, opId: id } : l)) : p.lines;
       return { ...p, ops: [child, ...ops], lines };
     });
@@ -839,6 +854,11 @@ export default function App() {
         </div>
       </header>
 
+      <div className="border-b border-border-subtle bg-muted px-6 py-2 text-sm text-muted-foreground">
+        Prototype. The working build (revision 2, 7 Dec: cancel confirmation, progress over applicable lines, root/child roll-up, per-line retry edit, auto-pause on lock, timeline, dashboard from the quote) runs in the ESM 264 org:{" "}
+        <a className="underline" href="https://esm264.my.salesforce.com/lightning/n/Bulk_Operations" target="_blank" rel="noopener noreferrer">Bulk Operations dashboard</a> ·{" "}
+        <a className="underline" href="https://esm264.my.salesforce.com/lightning/n/Bulk_Ops_Quote_Workspace?c__quoteId=0Q0Ws000009lPR4KAM" target="_blank" rel="noopener noreferrer">Summary workspace</a>
+      </div>
       <main className="p-6">
         {view === "quote" && <QuoteView w={w} setW={setW} act={act} openDetail={openDetail} legacy={legacy} setLegacy={setLegacy} />}
         {view === "detail" && <DetailView w={w} opId={opId} setOpId={setOpId} act={act} tab={tab} setTab={setTab} back={() => setView(prevView.current || "quote")} />}
@@ -859,6 +879,19 @@ export default function App() {
           </div>))}
       </div>
 
+      <Dialog open={!!cancelOp} onOpenChange={(o) => !o && setCancelOp(null)}>
+        {cancelOp && (() => { const c = counts(cancelOp); return (
+          <DialogContent>
+            <DialogHeader><DialogTitle>Cancel {cancelOp.id}?</DialogTitle>
+              <DialogDescription>Cancel stops the run after the items in progress. Nothing is rolled back.</DialogDescription></DialogHeader>
+            <DialogBody><div className="grid gap-2 text-sm">
+              <p className="flex items-start gap-2"><CircleCheck className="mt-0.5 size-4 shrink-0" />{c.ok} item{c.ok === 1 ? " is" : "s are"} already done and stay changed.</p>
+              <p className="flex items-start gap-2"><X className="mt-0.5 size-4 shrink-0" />{c.pending} pending item{c.pending === 1 ? "" : "s"} will not be processed (marked Not processed) and can be retried later.</p>
+              {c.fail > 0 && <p className="flex items-start gap-2"><TriangleAlert className="mt-0.5 size-4 shrink-0" />{c.fail} failed item{c.fail === 1 ? "" : "s"} stay failed and can be retried.</p>}
+            </div></DialogBody>
+            <DialogFooter><Button variant="outline" onClick={() => setCancelOp(null)}>Keep running</Button><Button variant="destructive" onClick={() => act("cancelConfirmed", cancelOp.id)}>Cancel remaining items</Button></DialogFooter>
+          </DialogContent>); })()}
+      </Dialog>
       <RetryDialog op={retryOp} lines={w.lines} scenario={w.scenario} onClose={() => setRetryOp(null)} onConfirm={confirmRetry} />
       <ExportDialog op={exportOp} onClose={() => setExportOp(null)} />
     </div>
