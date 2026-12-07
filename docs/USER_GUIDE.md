@@ -168,7 +168,7 @@ Today the per-line retry editor is only in Lightning and the REST API; the React
 
 ![React quote picker](../screens/current/X1-react-quote-picker.png)
 ![React workspace](../screens/current/X2-react-workspace.png)
-![React dashboard](../screens/current/X4-react-dashboard.png)
+![React dashboard](../screens/current/X3-react-dashboard.png)
 
 ## Line outcomes at a glance
 

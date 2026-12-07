@@ -19,7 +19,7 @@ Status: current build as of 7 December 2026, including the changes from the UX r
 | [docs/Bulk_Ops_Observability_Framework.docx](docs/Bulk_Ops_Observability_Framework.docx) / [.pdf](docs/Bulk_Ops_Observability_Framework.pdf) | Solution document: what was built, every screen, supported / not supported, locking, data integrity, volume test, other use cases, roadmap |
 | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | End-to-end user guide with screenshots and links to every screen |
 | [docs/UX-REVIEW-CHANGES.md](docs/UX-REVIEW-CHANGES.md) | What changed after the 7-Dec UX review |
-| [screens/current/](screens/current) | Current screens: Lightning S01–S17, React X1, X2 and X4 |
+| [screens/current/](screens/current) | Current screens: Lightning S01–S17, React X1–X3 |
 | [screens/native/](screens/native) | Today's native Bulk Adjust Price, for comparison |
 | [screens/diagrams/](screens/diagrams) | Architecture and volume-test charts |
 | [force-app/](force-app) | Salesforce metadata (source format, API 68.0), identical to what is deployed in the org |
